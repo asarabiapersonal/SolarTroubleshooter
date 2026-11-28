@@ -1,0 +1,20 @@
+INVERTER TROUBLESHOOTER - BROWSER VERSION (data pack v2026.11.27-3)
+=================================================================
+
+1) ANY PC, ANDROID PHONE / TABLET, CHROMEBOOK
+   Open "Inverter-Troubleshooter.html" in a browser (double-click on a PC; on Android open it from Files /
+   Downloads with Chrome). It is one self-contained file - no internet needed, nothing to install.
+   You can copy it to a USB stick, email it, or keep it in OneDrive / Google Drive.
+
+2) iPHONE / iPAD (and Android, if you prefer an app icon)
+   Open https://asarabiapersonal.github.io/SolarTroubleshooter/ in Safari -> Share -> "Add to Home Screen".
+   After the first open it works with no connection. On Android Chrome use "Install app".
+   (iOS won't run a local HTML file reliably - that's why phones install it from the web address.)
+   To host your own copy instead, upload the "pwa" folder to any https host (GitHub Pages, Netlify Drop).
+
+3) UPDATES
+   Settings -> Check for update pulls the newest data pack from https://asarabiapersonal.github.io/SolarTroubleshooter/pack.json
+   (or any other https pack.json you enter). The bundled pack stays as the fallback.
+
+Settings and any downloaded pack are stored in that browser only. Steps are condensed from the manufacturer
+documents listed in Settings > Source documents - always follow the current manual, site rules and NFPA 70E.

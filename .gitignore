@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+web/dist/
+web/tests/_upd/
+build/
+*.tmp

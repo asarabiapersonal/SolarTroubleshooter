@@ -1,0 +1,113 @@
+"""Cross-check web/src/pvcalc.js against src/cps/pvcalc.py (the unit-tested reference).
+
+Runs every inverter class x module class x connection mode x several site temperatures through auto_size and
+evaluate in both languages, plus extra hand-picked and pseudo-random plans, and compares every number, check
+status and display string.   python tools/check_pvcalc_js.py
+"""
+from __future__ import annotations
+
+import dataclasses
+import json
+import random
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+sys.path.insert(0, str(ROOT / "tools"))
+
+from cps.pv_presets import INVERTERS, MODULES  # noqa: E402
+from cps.pvcalc import Site, auto_size, evaluate  # noqa: E402
+from build_web import presets  # noqa: E402
+
+SITES = [(-20, 35, False), (-35, 40, True), (-5, 30, False), (-40, 45, True), (0, 25, False)]
+MODES = ["fused", "ybranch", "combiner"]
+RATIOS = [1.0, 1.25, 1.5]
+
+
+def cases():
+    rnd = random.Random(7)
+    out = []
+    for i, inv in enumerate(INVERTERS):
+        for j, _ in enumerate(MODULES):
+            for (tmin, thigh, roof) in SITES:
+                for mode in MODES:
+                    for ratio in RATIOS:
+                        out.append({"inv": i, "mod": j, "t_min": tmin, "t_high": thigh, "roof": roof, "mode": mode,
+                                    "ratio": ratio, "plan": None})
+                    plan = [(rnd.randint(1, 40), rnd.randint(0, 12)) for _ in range(inv.mppts)]
+                    out.append({"inv": i, "mod": j, "t_min": tmin, "t_high": thigh, "roof": roof, "mode": mode,
+                                "ratio": 1.25, "plan": plan})
+    return out
+
+
+def py_run(c):
+    inv, m = INVERTERS[c["inv"]], MODULES[c["mod"]]
+    site = Site(c["t_min"], c["t_high"], 10.0 if c["roof"] else 0.0)
+    plan = [tuple(x) for x in c["plan"]] if c["plan"] else auto_size(m, inv, site, c["ratio"], c["mode"])
+    res, summ = evaluate(m, inv, site, plan, c["mode"])
+    return {"plan": [list(x) for x in plan],
+            "res": [{k: getattr(r, k) for k in ("voc_cold", "vmp_hot", "vmp_cold", "imp", "isc", "i_max", "p_kw", "inputs_used",
+                                                 "fuse_string", "fuse_input", "fuses_required")} | {"status": r.status,
+                    "checks": [dataclasses.asdict(x) for x in r.checks]} for r in res],
+            "summ": {k: summ[k] for k in ("p_dc_kw", "dc_ac", "modules", "strings", "t_cell_hot", "voc_cold_mod", "vmp_hot_mod",
+                                          "vmp_cold_mod", "limits")} | {"checks": [dataclasses.asdict(x) for x in summ["checks"]]}}
+
+
+JS_DRIVER = r"""
+const cases = JSON.parse(require('fs').readFileSync(process.argv[2], 'utf8'));
+const out = cases.map((c) => {
+  const inv = PRESETS.inverters[c.inv], m = PRESETS.modules[c.mod];
+  const site = { t_min: c.t_min, t_high: c.t_high, roof_extra: c.roof ? 10 : 0 };
+  const plan = c.plan || PV.autoSize(m, inv, site, c.ratio, c.mode);
+  const [res, summ] = PV.evaluate(m, inv, site, plan, c.mode);
+  const pick = (o, ks) => Object.fromEntries(ks.map((k) => [k, o[k]]));
+  return { plan, res: res.map((r) => Object.assign(pick(r, ["voc_cold","vmp_hot","vmp_cold","imp","isc","i_max","p_kw","inputs_used","fuse_string","fuse_input","fuses_required"]),
+             { status: r.status, checks: r.checks })),
+           summ: Object.assign(pick(summ, ["p_dc_kw","dc_ac","modules","strings","t_cell_hot","voc_cold_mod","vmp_hot_mod","vmp_cold_mod","limits"]), { checks: summ.checks }) };
+});
+process.stdout.write(JSON.stringify(out));
+"""
+
+
+def diff(a, b, path=""):
+    if isinstance(a, dict) and isinstance(b, dict):
+        if set(a) != set(b):
+            return [f"{path}: keys {sorted(set(a) ^ set(b))}"]
+        return [d for k in a for d in diff(a[k], b[k], f"{path}.{k}")]
+    if isinstance(a, (list, tuple)) and isinstance(b, (list, tuple)):
+        if len(a) != len(b):
+            return [f"{path}: len {len(a)} != {len(b)}"]
+        return [d for i, (x, y) in enumerate(zip(a, b)) for d in diff(x, y, f"{path}[{i}]")]
+    if isinstance(a, bool) or isinstance(b, bool):
+        return [] if a == b else [f"{path}: {a!r} != {b!r}"]
+    if isinstance(a, (int, float)) and isinstance(b, (int, float)):
+        return [] if abs(a - b) <= 1e-9 * max(1, abs(a)) else [f"{path}: {a!r} != {b!r}"]
+    return [] if a == b else [f"{path}: {a!r} != {b!r}"]
+
+
+def main():
+    cs = cases()
+    py = [py_run(c) for c in cs]
+    js_src = (f"const PRESETS = {json.dumps(presets())};\n" + (ROOT / "web" / "src" / "pvcalc.js").read_text(encoding="utf-8")
+              + JS_DRIVER)
+    with tempfile.TemporaryDirectory() as td:
+        (Path(td) / "cases.json").write_text(json.dumps(cs))
+        (Path(td) / "run.js").write_text(js_src, encoding="utf-8")
+        js = json.loads(subprocess.run(["node", str(Path(td) / "run.js"), str(Path(td) / "cases.json")],
+                                       capture_output=True, text=True, check=True).stdout)
+    bad = 0
+    for c, a, b in zip(cs, py, js):
+        d = diff(a, b)
+        if d:
+            bad += 1
+            if bad <= 8:
+                print("MISMATCH", c, d[:5])
+    print(f"{len(cs)} cases compared ({len(cs) - bad} identical, {bad} differ)")
+    sys.exit(1 if bad else 0)
+
+
+if __name__ == "__main__":
+    main()

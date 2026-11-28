@@ -1,0 +1,19 @@
+[project]
+name = "cps-troubleshooter"
+version = "1.0.0"
+description = "Offline troubleshooting guide for commercial inverters (CPS, SolarEdge, Solectria) and rapid shutdown (Tigo, APsmart)"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = ["flet==1.1.4"]
+
+[tool.flet]
+org = "com.fieldtools"
+product = "CPS Troubleshooter"
+company = "Field Tools"
+copyright = "Content condensed from manufacturer documentation; see in-app Source documents"
+
+[tool.flet.app]
+path = "src"
+
+[tool.flet.android.permission]
+"android.permission.INTERNET" = true   # only used for the optional "Check for update"

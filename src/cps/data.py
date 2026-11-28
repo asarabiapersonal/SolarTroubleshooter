@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import math
 import re
 import urllib.request
 from pathlib import Path
@@ -49,9 +50,60 @@ def validate(pack: dict) -> None:
                     raise ValueError(f"Guide {fl['id']} points to missing step {o['to']}")
 
 
+# ---------------------------------------------------------------- temperature units (mirrors web/src/core.js)
+# Manual text quotes °C. In °F mode every temperature is shown in °F with the original in brackets:
+# "-30 to +60 °C" -> "-22 to +140 °F (-30 to +60 °C)". "±2 °C" is a tolerance, so it converts without the +32.
+_NUM = r"([+\-−]?\d+(?:\.\d+)?)"
+TEMP_RE = re.compile(_NUM + r"(\s*(?:to|–)\s*)" + _NUM + r"\s?°C|±\s?(\d+(?:\.\d+)?)\s?°C|" + _NUM + r"\s?°C")
+
+
+def c2f(c: float) -> float:
+    return c * 9 / 5 + 32
+
+
+def f2c(f: float) -> float:
+    return (f - 32) * 5 / 9
+
+
+def f_num(x: float, plus: bool = False) -> str:
+    r = math.floor(x * 10 + 0.5) / 10                      # same rounding as JS Math.round
+    s = str(int(math.floor(r + 0.5))) if abs(r - math.floor(r + 0.5)) < 1e-9 else f"{r:.1f}"
+    return ("+" if plus and r >= 0 else "") + s
+
+
+def _pnum(s: str) -> float:
+    return float(s.replace("−", "-", 1))
+
+
+def temp_text(s, use_f: bool = True):
+    if not use_f or not isinstance(s, str) or "°C" not in s:
+        return s
+
+    def rep(m):
+        a, sep, b, tol, one = m.groups()
+        if a is not None:
+            return f"{f_num(c2f(_pnum(a)), a.startswith('+'))}{sep}{f_num(c2f(_pnum(b)), b.startswith('+'))} °F ({m.group(0)})"
+        if tol is not None:
+            return f"±{f_num(_pnum(tol) * 1.8)} °F ({m.group(0)})"
+        return f"{f_num(c2f(_pnum(one)), one.startswith('+'))} °F ({m.group(0)})"
+    return TEMP_RE.sub(rep, s)
+
+
+def localize_temps(o, use_f: bool = True):
+    """Deep copy of the pack with every string run through temp_text."""
+    if isinstance(o, str):
+        return temp_text(o, use_f)
+    if isinstance(o, list):
+        return [localize_temps(x, use_f) for x in o]
+    if isinstance(o, dict):
+        return {k: localize_temps(v, use_f) for k, v in o.items()}
+    return o
+
+
 class Pack:
-    def __init__(self, raw: dict, source: str):
-        self.raw = raw
+    def __init__(self, raw0: dict, source: str, use_f: bool = False):
+        raw = localize_temps(raw0) if use_f else raw0   # display copy; raw0 stays as published
+        self.raw = raw0
         self.source = source
         self.version = raw["version"]
         self.docs = raw["docs"]
@@ -147,7 +199,7 @@ class Pack:
         return score
 
 
-def load_pack() -> Pack:
+def load_pack(use_f: bool = False) -> Pack:
     bundled = json.loads(BUNDLED.read_text(encoding="utf-8"))
     upd = UPDATED()
     if upd.exists():
@@ -155,10 +207,10 @@ def load_pack() -> Pack:
             raw = json.loads(upd.read_text(encoding="utf-8"))
             validate(raw)
             if _vkey(raw["version"]) > _vkey(bundled["version"]):
-                return Pack(raw, "downloaded")
+                return Pack(raw, "downloaded", use_f)
         except Exception:
             pass  # fall back to the bundled pack if the download is unusable
-    return Pack(bundled, "bundled")
+    return Pack(bundled, "bundled", use_f)
 
 
 def fetch_update(url: str, current_version: str, timeout: float = 10.0) -> tuple[bool, str]:

@@ -11,6 +11,7 @@ import dataclasses
 import flet as ft
 import flet.canvas as cv
 
+from .data import c2f, f2c, f_num, temp_text
 from .pv_presets import CONNECTIONS, INVERTERS, MODULES
 from .pvcalc import Site, auto_size, evaluate
 from .widgets import T, callout, card, glass_fill, lit_primary, section_title
@@ -78,6 +79,21 @@ def _tile(app, label, value, sub=None, color=None):
     if sub:
         items.append(T(sub, size=12, color=p.muted))
     return card(ft.Column(items, spacing=2), p, padding=14, col={"xs": 6, "md": 4, "xl": 2})
+
+
+# site temperatures are kept in °C (the math and the datasheets use °C) and shown in the chosen unit
+def _t_val(app, c):
+    return float(f_num(c2f(c))) if app.use_f else c
+
+
+def _t_fmt(app, c, whole=False):
+    if app.use_f:
+        return f"{round(c2f(c)) if whole else f_num(c2f(c))} °F"
+    return f"{c:.0f} °C" if whole else f"{c:g} °C"
+
+
+def _t_unit(app):
+    return "°F" if app.use_f else "°C"
 
 
 def _field(app, label, value, on_set, width=None):
@@ -184,7 +200,7 @@ def _diagram(app, m, inv, plan, mode, res, avail_w):
             line(x0 - 12, py, x0 - 12, ny, neg_c, 2)
             text(x_end + 4, py - 15, "+", 11, pos_c, bold=True)
             text(x0 - 26, py - 8, "-", 13, neg_c, bold=True)
-            text(x0 + 4, ny - 1, f"S{j + 1}  Voc {r.voc_cold / 1:,.0f} V @ {app.sv['t_min']:g} °C", 9,
+            text(x0 + 4, ny - 1, f"S{j + 1}  Voc {r.voc_cold / 1:,.0f} V @ {_t_fmt(app, app.sv['t_min'])}", 9,
                  STATUS["fail"] if r.voc_cold > min(inv.vdc_max, m.v_sys) else p.muted)
             rows.append((x_end, py, ny))
 
@@ -350,7 +366,7 @@ def build(app):
                 T("Auto-size", size=14, weight=ft.FontWeight.W_600, color=p.on_primary)], spacing=6, tight=True),
         padding=ft.Padding.symmetric(horizontal=16, vertical=10), border_radius=12, ink=True, **lit_primary(p),
         on_click=lambda e: set_(_replan=True))
-    roof = ft.Switch(label="Close roof mount (+10 °C cell)", value=st["roof"],
+    roof = ft.Switch(label=f"Close roof mount (+{'18 °F' if app.use_f else '10 °C'} cell)", value=st["roof"],
                      on_change=lambda e: set_(roof=e.control.value))
 
     controls = card(ft.Column([
@@ -360,8 +376,10 @@ def build(app):
         ft.Row([conn], scroll=ft.ScrollMode.AUTO),
         T(conn_note, size=12, color=p.muted),
         ft.ResponsiveRow([
-            ft.Container(_field(app, "Record low (°C)", st["t_min"], lambda v: set_(t_min=v)), col={"xs": 6, "md": 3}),
-            ft.Container(_field(app, "Design high (°C)", st["t_high"], lambda v: set_(t_high=v)), col={"xs": 6, "md": 3}),
+            ft.Container(_field(app, f"Record low ({_t_unit(app)})", _t_val(app, st["t_min"]),
+                                lambda v: set_(t_min=f2c(v) if app.use_f else v)), col={"xs": 6, "md": 3}),
+            ft.Container(_field(app, f"Design high ({_t_unit(app)})", _t_val(app, st["t_high"]),
+                                lambda v: set_(t_high=f2c(v) if app.use_f else v)), col={"xs": 6, "md": 3}),
             ft.Container(roof, col={"xs": 12, "md": 6}, alignment=ft.Alignment.CENTER_LEFT),
         ], spacing=12, run_spacing=8, vertical_alignment=ft.CrossAxisAlignment.CENTER),
         ft.ResponsiveRow([
@@ -395,8 +413,8 @@ def build(app):
         _tile(app, "DC / AC", f"{summ['dc_ac']:.2f}", f"{inv.ac_kw:g} kW AC", rcol[dcac.status]),
         _tile(app, "Strings", f"{summ['strings']}", CONN_SHORT[mode]),
         _tile(app, "String length", f"{lim['n_min_full']}-{lim['n_max']}", "modules (hot - cold limits)"),
-        _tile(app, "Voc / module", f"{summ['voc_cold_mod']:.1f} V", f"at {st['t_min']:g} °C"),
-        _tile(app, "Vmp / module", f"{summ['vmp_hot_mod']:.1f} V", f"hot cell {summ['t_cell_hot']:.0f} °C"),
+        _tile(app, "Voc / module", f"{summ['voc_cold_mod']:.1f} V", f"at {_t_fmt(app, st['t_min'])}"),
+        _tile(app, "Vmp / module", f"{summ['vmp_hot_mod']:.1f} V", f"hot cell {_t_fmt(app, summ['t_cell_hot'], True)}"),
     ], spacing=12, run_spacing=12)
 
     diagram = card(ft.Column([
@@ -415,7 +433,7 @@ def build(app):
                        T(c.limit, size=12, color=p.muted)], spacing=8, vertical_alignment=ft.CrossAxisAlignment.START)
         items = [main]
         if app.mode == "detailed" or c.status in ("fail", "warn"):
-            items.append(ft.Container(T(c.why, size=12, color=p.muted), padding=ft.Padding.only(left=26)))
+            items.append(ft.Container(T(temp_text(c.why, app.use_f), size=12, color=p.muted), padding=ft.Padding.only(left=26)))
         return ft.Column(items, spacing=2)
 
     check_cols = [section_title("Checks", p, ft.Icons.FACT_CHECK)]
@@ -471,7 +489,8 @@ def build(app):
         ft.Row([T(f"βVmp used ≈ γPmax - αIsc = {m.b_vmp:.3f} %/°C", size=12, color=p.muted, expand=True),
                 ft.TextButton("Reset to class values", icon=ft.Icons.RESTART_ALT, on_click=lambda e: set_(edit={}))],
                wrap=True),
-        T("Class values are typical datasheet numbers - type in your module's datasheet values for a real design.",
+        T("Class values are typical datasheet numbers - type in your module's datasheet values for a real design."
+          + (" Module fields stay in datasheet units (°C, %/°C)." if app.use_f else ""),
           size=11.5, color=p.muted, italic=True),
     ], spacing=8), p, padding=18, col={"xs": 12, "lg": 6})
 
@@ -494,7 +513,15 @@ def build(app):
                      "required when back-feed (strings - 1) × 1.25 × Isc exceeds the module fuse rating (690.9). Design "
                      "aid only - confirm with the datasheets, the code edition you work under and the AHJ.", p)
 
+    testing = callout("caution", "In testing - check every result", [
+        T("This sizing tool hasn't been field-tested yet. Confirm string lengths, currents and fusing against the module "
+          "and inverter datasheets, the NEC edition you work under and the AHJ.", size=14, color=p.ink),
+        ft.Row([ft.TextButton("Hide the Strings tab", icon=ft.Icons.CLOSE,
+                              on_click=lambda e: (app.set_setting("strings_on", False),
+                                                  app.snack("Strings tab hidden - turn it back on in Settings")))]),
+    ], p)
     lv = ft.ListView([
+        testing,
         controls,
         ft.ResponsiveRow(mcards, spacing=12, run_spacing=12),
         verdict,

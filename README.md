@@ -24,12 +24,12 @@ Two versions share the same data pack: a **browser version** (plain JavaScript, 
 
 | Area | Content |
 |---|---|
-| **Units** | Browser version: **°F by default**, °C in Settings. Manual temperatures show °F with the manual's original °C in brackets, e.g. "-22 to +140 °F (-30 to +60 °C)". |
+| **Units** | **°F by default**, °C in Settings. Manual temperatures show °F with the manual's original °C in brackets, e.g. "-22 to +140 °F (-30 to +60 °C)". |
 | **Manufacturer filter** | All · CPS · SolarEdge · Solectria · RSD: Tigo · APsmart. Every tab follows it, and each tab groups its content into one section per brand (plus a multi-brand section). |
 | **Lookup** | 122 codes and symptoms: CPS 60 · SolarEdge 18 · Solectria 34 (PVI TL LCD messages, XGI Critical / Warning / Information events) · Tigo 6 · APsmart 4. Search by code, number, message or symptom. |
 | **Guides** | 32 step-by-step trees: safe shutdown (CPS, SolarEdge, Solectria), troubleshooting (isolation / ground fault, grid, comms, optimizers, Tigo and APsmart RSD), and commissioning (CPS SCA/SC/FlexOM, SolarEdge, Solectria PVI TL and XGI, Tigo, APsmart). |
 | **LEDs** | Interactive decoders: CPS panel and FlexOM gateway, SolarEdge (incl. "P for 2 s"), Solectria PVI TL and XGI status panels, Tigo RSS Transmitter (Pure Signal and original), APsmart Transmitter-PLC. |
-| **Strings** *(in testing)* | **Browser version: hidden by default** - turn it on under **Settings → Features in testing**; it then shows an "in testing" banner. String sizing + 2D wiring diagram for 2- and 3-MPPT string inverters. Inverter classes built from published limits: CPS datasheets / manual (14/20 kW 600 V; 23/28 and 50/60 kW 1000 V) and the Solectria PVI TL guide (25 kW 208 V, 36 kW); module classes from PERC, TOPCon, legacy poly and CdTe thin film (datasheet values editable). Connection styles: fused input per string, Y-branch (2 per input), external combiner → fuse-bypass. Draws every module, + / - home-run, fuse, Y node, combiner, MPPT block, DC/AC stage and 3-phase output; checks cold Voc (NEC 690.7), hot / cold Vmp vs the MPPT window, MPPT current and Isc, fusing and back-feed (690.8 / 690.9), per-MPPT and total PV power and DC/AC. Auto-size fills the MPPTs toward a target DC/AC. |
+| **Strings** *(in testing)* | **Hidden by default** - turn it on under **Settings → Features in testing**; it then shows an "in testing" banner. String sizing + 2D wiring diagram for 2- and 3-MPPT string inverters. Inverter classes built from published limits: CPS datasheets / manual (14/20 kW 600 V; 23/28 and 50/60 kW 1000 V) and the Solectria PVI TL guide (25 kW 208 V, 36 kW); module classes from PERC, TOPCon, legacy poly and CdTe thin film (datasheet values editable). Connection styles: fused input per string, Y-branch (2 per input), external combiner → fuse-bypass. Draws every module, + / - home-run, fuse, Y node, combiner, MPPT block, DC/AC stage and 3-phase output; checks cold Voc (NEC 690.7), hot / cold Vmp vs the MPPT window, MPPT current and Isc, fusing and back-feed (690.8 / 690.9), per-MPPT and total PV power and DC/AC. Auto-size fills the MPPTs toward a target DC/AC. |
 | **Reference** | *Specs* per product. *Commissioning* checklists. *Comms*: CPS RS485/FlexOM, SolarEdge options/SunSpec/API, Solectria PVI RS485 and XGI Ethernet clusters with third-party DAS, SunSpec PLC rapid shutdown (Tigo vs APsmart limits, Solectria certified pairs), mixed sites. |
 | **Quick / Detailed** | Quick shows short steps. Detailed adds causes, the full procedure and a background explanation. Background text is always labeled **not from manual**. |
 
@@ -119,9 +119,9 @@ The app validates the download before using it and keeps the bundled pack as a f
 CPS_WEB=1 python src/main.py          # serve the UI on :8560
 python tests/sweep.py 412x915,1280x800 # render every code and guide step, flag render failures
 python tests/shoot.py OUT "/fault/sca-iso?mode=detailed" --sizes 800x1280
-python -m pytest tests/test_pvcalc.py   # hand-checked string-sizing numbers
+python -m pytest tests/                 # hand-checked string-sizing numbers and °C -> °F conversions
 
-python tools/check_pvcalc_js.py        # browser math == Python math (needs Node.js)
+python tools/check_pvcalc_js.py        # browser == Python: string math and °F conversions (needs Node.js)
 python web/tests/sweep_web.py          # every screen at 5 widths x light/dark: overflow, clipping, overlap, JS errors
 python web/tests/interact_web.py       # clicks through search, guides, LEDs, Strings, settings, update, offline install
 ```

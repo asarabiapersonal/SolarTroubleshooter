@@ -32,11 +32,19 @@ for t in ["lookup", "guides", "leds", "ref&sec=specs", "ref&sec=commission", "re
 # Strings tab: every inverter class × connection style, every module class, both themes
 for i in range(8):
     for conn in ("fused", "ybranch", "combiner"):
-        routes.append(f"/?tab=strings&inv={i}&conn={conn}" + ("&theme=dark" if (i + len(conn)) % 2 else ""))
+        routes.append(f"/?strings=1&tab=strings&inv={i}&conn={conn}" + ("&theme=dark" if (i + len(conn)) % 2 else ""))
 for mi in range(6):
-    routes += [f"/?tab=strings&mod={mi}", f"/?tab=strings&mod={mi}&conn=combiner&theme=dark&mode=detailed"]
+    routes += [f"/?strings=1&tab=strings&mod={mi}", f"/?strings=1&tab=strings&mod={mi}&conn=combiner&theme=dark&mode=detailed"]
+# temperature units: manual text in °F (default) and °C, Strings site temperatures, Settings
+for u in ("F", "C"):
+    routes += [f"/fault/sca-tempover?mode=quick&units={u}", f"/fault/sca-tempover?mode=detailed&units={u}&theme=dark",
+               f"/?tab=ref&sec=specs&units={u}", f"/?strings=1&tab=strings&units={u}", f"/?tab=settings&units={u}"]
 for m in ["brand:cps", "brand:se", "brand:sol", "brand:tigo", "brand:aps"]:
     routes += [f"/?tab=lookup&model={m}", f"/?tab=leds&model={m}", f"/?tab=guides&model={m}&theme=dark"]
+
+# FILTER=a,b keeps only routes containing one of the substrings (quick targeted passes)
+if os.environ.get("FILTER"):
+    routes = [r for r in routes if any(f in r for f in os.environ["FILTER"].split(","))]
 
 SIZES = [tuple(map(int, s.split("x"))) for s in (sys.argv[1] if len(sys.argv) > 1 else "412x915,1280x800").split(",")]
 

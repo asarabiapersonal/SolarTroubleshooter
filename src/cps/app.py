@@ -7,7 +7,7 @@ from urllib.parse import parse_qs, urlparse
 import flet as ft
 
 from . import screens, fault_view, flow_view, leds_view, article_view, strings_view
-from .data import load_pack
+from .data import Pack, load_pack
 from .store import Settings
 from .theme import DARK, LIGHT, material_theme
 from .widgets import T, glass_fill, glow, lit, lit_primary
@@ -27,7 +27,7 @@ class App:
     def __init__(self, page: ft.Page):
         self.page = page
         self.settings = Settings()
-        self.pack = load_pack()
+        self.pack = load_pack(self.use_f)
         self.tab = "lookup"
         self.query = ""
         self.type_filter = "all"
@@ -54,6 +54,14 @@ class App:
         self.render()
 
     # ------------------------------------------------------------- state helpers
+    @property
+    def use_f(self) -> bool:
+        return self.settings["temp_unit"] != "C"
+
+    def visible_tabs(self):
+        """Strings stays hidden until it is switched on under Settings > Features in testing."""
+        return [t for t in TABS if t[0] != "strings" or self.settings["strings_on"]]
+
     @property
     def p(self):
         return self._palette
@@ -132,6 +140,10 @@ class App:
         self.settings.set(key, value)
         if key == "theme":
             self.apply_theme()
+        if key == "temp_unit":
+            self.pack = Pack(self.pack.raw, self.pack.source, self.use_f)   # re-render manual text in the new unit
+        if key == "strings_on" and not value and self.tab == "strings":
+            self.tab = "settings"
         if rerender:
             self.render()
 
@@ -147,9 +159,14 @@ class App:
         # redraw would undo the user's later taps (tab, filter, Strings dropdowns...).
         if self.page.route != getattr(self, "_q_route", None):
             self._q_route = self.page.route
+            if q.get("strings", [""])[0] in ("0", "1"):
+                self.settings.data["strings_on"] = q["strings"][0] == "1"
+            if q.get("units", [""])[0] in ("F", "C") and q["units"][0] != self.settings["temp_unit"]:
+                self.settings.data["temp_unit"] = q["units"][0]
+                self.pack = Pack(self.pack.raw, self.pack.source, self.use_f)
             if "tab" in q:
                 t = {"specs": "ref"}.get(q["tab"][0], q["tab"][0])
-                if t in [x[0] for x in TABS]:
+                if t in [x[0] for x in self.visible_tabs()]:
                     self.tab = t
             if "sec" in q and q["sec"][0] in ("specs", "commission", "comms"):
                 self.ref_section = q["sec"][0]
@@ -201,10 +218,13 @@ class App:
 
     def build_home(self):
         p = self.p
-        idx = [t[0] for t in TABS].index(self.tab)
+        tabs = self.visible_tabs()
+        if self.tab not in [t[0] for t in tabs]:
+            self.tab = "lookup"   # e.g. Strings switched off
+        idx = [t[0] for t in tabs].index(self.tab)
 
         def change(e):
-            self.tab = TABS[e.control.selected_index][0]
+            self.tab = tabs[e.control.selected_index][0]
             self.render()
 
         body = {
@@ -227,7 +247,7 @@ class App:
                 leading=ft.Container(self.logo(40), padding=ft.Padding.only(top=18, bottom=14)),
                 group_alignment=-0.85,
                 destinations=[ft.NavigationRailDestination(icon=a, selected_icon=b, label=l)
-                              for _, l, a, b in TABS])
+                              for _, l, a, b in tabs])
             v.navigation_bar = None
             v.controls = [ft.Row([rail, ft.VerticalDivider(width=1, color=p.glass_edge if p.dark else p.line),
                                   content], spacing=0, expand=True)]
@@ -236,7 +256,7 @@ class App:
                 selected_index=idx, on_change=change, bgcolor=p.chrome_hi, shadow_color="#00000000",
                 indicator_color=ft.Colors.with_opacity(0.16, p.primary),
                 destinations=[ft.NavigationBarDestination(icon=a, selected_icon=b, label=l)
-                              for _, l, a, b in TABS])
+                              for _, l, a, b in tabs])
             v.controls = [ft.SafeArea(content, expand=True)]
         return v
 

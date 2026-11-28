@@ -443,7 +443,7 @@ def settings_tab(app):
             try:
                 ok, msg = fetch_update(s["update_url"], app.pack.version)
                 if ok:
-                    app.pack = load_pack()
+                    app.pack = load_pack(app.use_f)
             except Exception as ex:  # offline, bad JSON, failed validation…
                 ok, msg = False, f"Update failed: {ex}"
             status.value = msg
@@ -496,6 +496,18 @@ def settings_tab(app):
                 "Light is easiest to read in direct sun."),
             row("Default detail level", seg("mode", [("quick", "Quick"), ("detailed", "Detailed")]),
                 "Quick: short steps. Detailed: causes, full manual text, background."),
+            row("Temperature", seg("temp_unit", [("F", "°F"), ("C", "°C")]),
+                "In °F the manual's original °C value is kept in brackets."),
+        ], spacing=16), p),
+        card(ft.Column([
+            section_title("Features in testing", p, ft.Icons.WARNING_AMBER_ROUNDED),
+            row("Strings sizing tool", ft.Switch(
+                label="Shown (testing)" if s["strings_on"] else "Off", value=bool(s["strings_on"]),
+                on_change=lambda e: (app.set_setting("strings_on", e.control.value),
+                                     app.snack("Strings tab turned on - it needs further testing" if e.control.value
+                                               else "Strings tab hidden"))),
+                "Sizes PV strings for 2-3 MPPT string inverters and draws the wiring. Not yet field-tested - check every "
+                "result against the datasheets, the NEC and the AHJ before you rely on it."),
         ], spacing=16), p),
         card(ft.Column([
             section_title("Updates & info requests", p, ft.Icons.SYSTEM_UPDATE_ALT),

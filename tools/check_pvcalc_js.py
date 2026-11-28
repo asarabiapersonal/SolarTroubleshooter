@@ -106,7 +106,29 @@ def main():
             if bad <= 8:
                 print("MISMATCH", c, d[:5])
     print(f"{len(cs)} cases compared ({len(cs) - bad} identical, {bad} differ)")
-    sys.exit(1 if bad else 0)
+
+    # °C -> °F text conversion: web/src/core.js tempText vs src/cps/data.py temp_text on the whole pack + edge cases
+    from cps.data import localize_temps
+    pack = json.loads((ROOT / "src" / "data" / "pack.json").read_text(encoding="utf-8"))
+    extra = ["-30 to +60 °C", "T ±2 °C", "±0.5 °C", "−5 °C", "+0 °C", "-0.4 °C", "12.25 °C", "-17.8 °C", "1 to 2 °C",
+             "a 20–30 °C b", "%/°C", "45°C", "-40 °C to 85 °C", "0.05 °C", "-0.05 °C"]
+    core = (ROOT / "web" / "src" / "core.js").read_text(encoding="utf-8")
+    conv = core[core.index("const C2F"):core.index("// ------------------------------------------------------------------ data pack")]
+    js_src = ("var settings = { temp_unit: 'F' };\n" + conv +
+              "const d = JSON.parse(require('fs').readFileSync(process.argv[2], 'utf8'));"
+              "process.stdout.write(JSON.stringify(localizeTemps(d)));")
+    with tempfile.TemporaryDirectory() as td:
+        (Path(td) / "in.json").write_text(json.dumps({"pack": pack, "extra": extra}), encoding="utf-8")
+        (Path(td) / "conv.js").write_text(js_src, encoding="utf-8")
+        js_out = json.loads(subprocess.run(["node", str(Path(td) / "conv.js"), str(Path(td) / "in.json")],
+                                           capture_output=True, text=True, check=True).stdout)
+    py_out = localize_temps({"pack": pack, "extra": extra})
+    d = diff(py_out, js_out)
+    for x in d[:8]:
+        print("UNITS MISMATCH", x)
+    n = sum(1 for _ in json.dumps(pack, ensure_ascii=False).split("°C")) - 1 + len(extra)
+    print(f"°C -> °F text: {n} temperatures compared, {'identical' if not d else f'{len(d)} differ'}")
+    sys.exit(1 if bad or d else 0)
 
 
 if __name__ == "__main__":

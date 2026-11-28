@@ -12,6 +12,8 @@ DEFAULTS = {
     "update_url": "https://asarabiapersonal.github.io/SolarTroubleshooter/pack.json",   # GitHub Pages (docs/pack.json)
     "support_email": "",
     "tech_name": "",
+    "temp_unit": "F",         # F | C - manual values keep their original °C in brackets
+    "strings_on": False,      # Strings sizing tool: hidden until it has been field-tested
 }
 
 

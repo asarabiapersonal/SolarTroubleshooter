@@ -122,12 +122,20 @@ def routes(pack):
     for i in range(8):
         for j in range(6):
             for c in ("fused", "ybranch", "combiner"):
-                r.append((f"strings-{i}-{j}-{c}", f"#/?tab=strings&inv={i}&mod={j}&conn={c}&mode=detailed"))
+                r.append((f"strings-{i}-{j}-{c}", f"#/?strings=1&tab=strings&inv={i}&mod={j}&conn={c}&mode=detailed"))
     for pw in ("on", "off"):
         for run in ("on", "off", "flash"):
             for grid in ("on", "off", "flash"):
                 for fault in ("off", "on", "slow", "fast"):
                     r.append((f"leds-cps-{pw}{run}{grid}{fault}", f"#/?tab=leds&model=brand:cps&leds=power:{pw},run:{run},grid:{grid},fault:{fault}"))
+    # temperature-bearing screens in both units (kept last: the unit setting sticks for the rest of a batch)
+    temp_faults = [f["id"] for f in pack["faults"] if "°C" in json.dumps(f, ensure_ascii=False)]
+    for unit in ("F", "C"):
+        for fid in temp_faults:
+            r.append((f"units{unit}-fault-{fid}", f"#/fault/{fid}?mode=detailed&units={unit}"))
+        r.append((f"units{unit}-specs", f"#/?tab=ref&sec=specs&model=all&mode=quick&units={unit}"))
+        r.append((f"units{unit}-strings", f"#/?strings=1&tab=strings&inv=6&mod=1&conn=fused&mode=detailed&units={unit}"))
+        r.append((f"units{unit}-settings", f"#/?tab=settings&units={unit}"))
     return r
 
 
@@ -164,6 +172,7 @@ async def main():
         n.endswith("all-quick") or n.endswith("all-detailed") or n.startswith("article") or n in (
             "strings-7-1-fused", "strings-7-1-ybranch", "strings-0-5-combiner", "strings-4-4-fused", "leds-cps-onflashoffslow",
             "leds-all-quick", "lookup-q-zzzz-no-match"))}
+    shots |= {n for n, _ in rs if n.startswith("units")}
     shots |= {n for n, _ in rs if n.startswith("ref-") and n.endswith("-all-quick")}
     shots |= {"fault-" + pack["faults"][i]["id"] + "-detailed" for i in (0, 40, 80, 121)}
     shots |= {n for n, _ in rs if n.startswith("flow-safe-shutdown-") or n.startswith("flow-sol-iso-")}

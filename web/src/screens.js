@@ -11,9 +11,12 @@ const SAFETY = {
 };
 const SAFETY_MODELS = { cps: ["sca", "sc"], se: ["se1", "se3", "sesyn"], sol: ["pvi", "xgi1000", "xgi1500"] };
 
+const visibleTabs = () => TABS.filter((t) => t[0] !== "strings" || settings.strings_on);   // Strings stays hidden until switched on
 function setSetting(key, v) {
   settings[key] = v; saveSettings();
   if (key === "theme") applyTheme();
+  if (key === "temp_unit") PK = new Pack(PK.raw, PK.source);   // re-render manual text in the new unit
+  if (key === "strings_on" && !v && settings.tab === "strings") settings.tab = "settings";
   render();
 }
 function setTab(t) {
@@ -45,7 +48,7 @@ function header() {
   return h("header", { class: "hdr" }, h("div", { class: "shell" }, rows));
 }
 function navItems(cls) {
-  return TABS.map(([id, label, ic]) => h("button", { type: "button", class: "nav-i" + (settings.tab === id ? " on" : ""), onclick: () => setTab(id),
+  return visibleTabs().map(([id, label, ic]) => h("button", { type: "button", class: "nav-i" + (settings.tab === id ? " on" : ""), onclick: () => setTab(id),
     "aria-current": settings.tab === id ? "page" : null }, h("span", { class: "pillbg" }, icon(id === "lookup" && settings.tab === id ? "manage_search" : ic, 24)), h("span", { class: "lb" }, label)));
 }
 const rail = () => h("nav", { class: "rail", "aria-label": "Sections" }, logo(40), navItems());
@@ -257,7 +260,16 @@ function settingsTab() {
   return page([
     card(h("div", { class: "col g16" }, sectionTitle("Display", "tune"),
       row("Theme", seg([["system", "System"], ["light", "Light"], ["dark", "Dark"]], settings.theme, (v) => setSetting("theme", v)), "Light is easiest to read in direct sun."),
-      row("Default detail level", seg([["quick", "Quick"], ["detailed", "Detailed"]], settings.mode, (v) => setSetting("mode", v)), "Quick: short steps. Detailed: causes, full manual text, background."))),
+      row("Default detail level", seg([["quick", "Quick"], ["detailed", "Detailed"]], settings.mode, (v) => setSetting("mode", v)), "Quick: short steps. Detailed: causes, full manual text, background."),
+      row("Temperature", seg([["F", "°F"], ["C", "°C"]], settings.temp_unit, (v) => setSetting("temp_unit", v)), "In °F the manual's original °C value is kept in brackets."))),
+    card(h("div", { class: "col g12" }, sectionTitle("Features in testing", "warning_amber", S.dark ? "#F0B33B" : "#A35F00"),
+      h("div", { class: "srow" }, h("div", { class: "col g2" }, h("div", { class: "l" }, "Strings sizing tool"),
+        tx("Sizes PV strings for 2-3 MPPT string inverters and draws the wiring. Not yet field-tested - check every result against the datasheets, the NEC and the AHJ before you rely on it.", 12, { color: "var(--muted)" })),
+        h("label", { class: "row", style: { gap: "10px", cursor: "pointer", fontSize: "14px", fontWeight: 600 } },
+          h("span", { class: "switch" }, h("input", { type: "checkbox", checked: settings.strings_on, "aria-label": "Show the Strings tab",
+            onchange: (e) => { setSetting("strings_on", e.target.checked); toast(e.target.checked ? "Strings tab turned on - it needs further testing" : "Strings tab hidden"); } }), h("span")),
+          settings.strings_on ? "Shown (testing)" : "Off"))
+    )),
     card(h("div", { class: "col g12" }, sectionTitle("Updates & info requests", "system_update_alt"),
       tx("The app runs fully offline. If you host a newer pack.json (e.g. on GitHub with an https raw link), it can be pulled in here. The bundled pack is kept as a fallback.", 13, { color: "var(--muted)" }),
       urlField, h("div", { class: "row wrap", style: { gap: "14px" } }, button("Check for update", check, { icon: "system_update_alt", small: true }), resetBtn, status),

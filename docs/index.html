@@ -513,7 +513,9 @@ const brandFg = (b) => (S.dark ? BRAND_TEXT_DARK[b] : BRAND_COLOR[b]);
 const PRIMARY = () => (S.dark ? "#5DB3EE" : "#0B4F7C");
 
 // ------------------------------------------------------------------ settings (localStorage, with in-memory fallback)
-const DEFAULTS = { mode: "quick", theme: "system", model: "all", tab: "lookup", update_url: DEFAULT_UPDATE_URL, support_email: "", tech_name: "" };
+const DEFAULTS = { mode: "quick", theme: "system", model: "all", tab: "lookup", update_url: DEFAULT_UPDATE_URL, support_email: "", tech_name: "",
+  temp_unit: "F",        // °F by default; manual values keep their original °C in brackets
+  strings_on: false };   // Strings sizing tool: off until it has been field-tested
 const store = {
   get(key, fallback) { try { const v = localStorage.getItem("it." + key); return v === null ? fallback : JSON.parse(v); } catch (e) { return fallback; } },
   set(key, v) { try { localStorage.setItem("it." + key, JSON.stringify(v)); } catch (e) { /* storage blocked (some file:// browsers) */ } },
@@ -529,6 +531,36 @@ const S = {
   scroll: {}, stack: [], qRoute: null, memRoute: "/",
   get mode() { return settings.mode; }, get model() { return settings.model; }, get tab() { return settings.tab; },
 };
+
+// ------------------------------------------------------------------ temperature units
+// Manual text quotes °C. In °F mode every temperature is shown in °F with the original in brackets:
+// "-30 to +60 °C" -> "-22 to +140 °F (-30 to +60 °C)", "95 °C" -> "203 °F (95 °C)".
+// "±2 °C" is a tolerance (a difference), so it converts without the +32 offset: "±3.6 °F (±2 °C)".
+const C2F = (c) => c * 9 / 5 + 32;
+const F2C = (f) => (f - 32) * 5 / 9;
+const useF = () => settings.temp_unit !== "C";
+function fNum(x, plus) {
+  const r = Math.round(x * 10) / 10;
+  const s = Math.abs(r - Math.round(r)) < 1e-9 ? String(Math.round(r)) : r.toFixed(1);
+  return (plus && r >= 0 ? "+" : "") + (s === "-0" ? "0" : s);
+}
+const NUM = "([+\\-−]?\\d+(?:\\.\\d+)?)";
+const TEMP_RE = new RegExp(`${NUM}(\\s*(?:to|–)\\s*)${NUM}\\s?°C|±\\s?(\\d+(?:\\.\\d+)?)\\s?°C|${NUM}\\s?°C`, "g");
+const pnum = (s) => Number(s.replace("−", "-"));
+function tempText(s) {
+  if (!useF() || typeof s !== "string" || s.indexOf("°C") < 0) return s;
+  return s.replace(TEMP_RE, (m, a, sep, b, tol, one) => {
+    if (a !== undefined) return `${fNum(C2F(pnum(a)), /^\+/.test(a))}${sep}${fNum(C2F(pnum(b)), /^\+/.test(b))} °F (${m})`;
+    if (tol !== undefined) return `±${fNum(pnum(tol) * 1.8)} °F (${m})`;
+    return `${fNum(C2F(pnum(one)), /^\+/.test(one))} °F (${m})`;
+  });
+}
+function localizeTemps(o) { // deep copy of the pack with every string run through tempText
+  if (typeof o === "string") return tempText(o);
+  if (Array.isArray(o)) return o.map(localizeTemps);
+  if (o && typeof o === "object") { const out = {}; for (const k in o) out[k] = localizeTemps(o[k]); return out; }
+  return o;
+}
 
 // ------------------------------------------------------------------ data pack
 function vkey(v) { return String(v).split(/[.\-]/).map((x) => (/^\d+$/.test(x) ? Number(x) : x)); }
@@ -558,8 +590,9 @@ function validatePack(p) {
 }
 
 class Pack {
-  constructor(raw, source) {
-    this.raw = raw; this.source = source; this.version = raw.version; this.docs = raw.docs;
+  constructor(raw0, source) {
+    const raw = useF() ? localizeTemps(raw0) : raw0;   // display copy; raw0 stays as published
+    this.raw = raw0; this.source = source; this.version = raw.version; this.docs = raw.docs;
     this.modelList = raw.models; this.models = Object.fromEntries(raw.models.map((m) => [m.id, m]));
     this.faultList = raw.faults; this.faults = Object.fromEntries(raw.faults.map((f) => [f.id, f]));
     this.flowList = raw.flows; this.flows = Object.fromEntries(raw.flows.map((f) => [f.id, f]));
@@ -822,9 +855,12 @@ const SAFETY = {
 };
 const SAFETY_MODELS = { cps: ["sca", "sc"], se: ["se1", "se3", "sesyn"], sol: ["pvi", "xgi1000", "xgi1500"] };
 
+const visibleTabs = () => TABS.filter((t) => t[0] !== "strings" || settings.strings_on);   // Strings stays hidden until switched on
 function setSetting(key, v) {
   settings[key] = v; saveSettings();
   if (key === "theme") applyTheme();
+  if (key === "temp_unit") PK = new Pack(PK.raw, PK.source);   // re-render manual text in the new unit
+  if (key === "strings_on" && !v && settings.tab === "strings") settings.tab = "settings";
   render();
 }
 function setTab(t) {
@@ -856,7 +892,7 @@ function header() {
   return h("header", { class: "hdr" }, h("div", { class: "shell" }, rows));
 }
 function navItems(cls) {
-  return TABS.map(([id, label, ic]) => h("button", { type: "button", class: "nav-i" + (settings.tab === id ? " on" : ""), onclick: () => setTab(id),
+  return visibleTabs().map(([id, label, ic]) => h("button", { type: "button", class: "nav-i" + (settings.tab === id ? " on" : ""), onclick: () => setTab(id),
     "aria-current": settings.tab === id ? "page" : null }, h("span", { class: "pillbg" }, icon(id === "lookup" && settings.tab === id ? "manage_search" : ic, 24)), h("span", { class: "lb" }, label)));
 }
 const rail = () => h("nav", { class: "rail", "aria-label": "Sections" }, logo(40), navItems());
@@ -1068,7 +1104,16 @@ function settingsTab() {
   return page([
     card(h("div", { class: "col g16" }, sectionTitle("Display", "tune"),
       row("Theme", seg([["system", "System"], ["light", "Light"], ["dark", "Dark"]], settings.theme, (v) => setSetting("theme", v)), "Light is easiest to read in direct sun."),
-      row("Default detail level", seg([["quick", "Quick"], ["detailed", "Detailed"]], settings.mode, (v) => setSetting("mode", v)), "Quick: short steps. Detailed: causes, full manual text, background."))),
+      row("Default detail level", seg([["quick", "Quick"], ["detailed", "Detailed"]], settings.mode, (v) => setSetting("mode", v)), "Quick: short steps. Detailed: causes, full manual text, background."),
+      row("Temperature", seg([["F", "°F"], ["C", "°C"]], settings.temp_unit, (v) => setSetting("temp_unit", v)), "In °F the manual's original °C value is kept in brackets."))),
+    card(h("div", { class: "col g12" }, sectionTitle("Features in testing", "warning_amber", S.dark ? "#F0B33B" : "#A35F00"),
+      h("div", { class: "srow" }, h("div", { class: "col g2" }, h("div", { class: "l" }, "Strings sizing tool"),
+        tx("Sizes PV strings for 2-3 MPPT string inverters and draws the wiring. Not yet field-tested - check every result against the datasheets, the NEC and the AHJ before you rely on it.", 12, { color: "var(--muted)" })),
+        h("label", { class: "row", style: { gap: "10px", cursor: "pointer", fontSize: "14px", fontWeight: 600 } },
+          h("span", { class: "switch" }, h("input", { type: "checkbox", checked: settings.strings_on, "aria-label": "Show the Strings tab",
+            onchange: (e) => { setSetting("strings_on", e.target.checked); toast(e.target.checked ? "Strings tab turned on - it needs further testing" : "Strings tab hidden"); } }), h("span")),
+          settings.strings_on ? "Shown (testing)" : "Off"))
+    )),
     card(h("div", { class: "col g12" }, sectionTitle("Updates & info requests", "system_update_alt"),
       tx("The app runs fully offline. If you host a newer pack.json (e.g. on GitHub with an https raw link), it can be pulled in here. The bundled pack is kept as a fallback.", 13, { color: "var(--muted)" }),
       urlField, h("div", { class: "row wrap", style: { gap: "14px" } }, button("Check for update", check, { icon: "system_update_alt", small: true }), resetBtn, status),
@@ -1553,6 +1598,10 @@ function stringsQuery(q) { // deep links / tests: ?tab=strings&inv=6&mod=1&conn=
   if (/^\d+$/.test(q.mod || "") && +q.mod < MODS.length) { st.mod = +q.mod; st.plan = null; st.edit = {}; }
   if (q.conn in CONN_SHORT) { st.mode = q.conn; st.plan = null; }
 }
+// site temperatures are kept in °C (the math and the datasheets use °C) and shown in the chosen unit
+const tVal = (c) => (useF() ? Number(fNum(C2F(c))) : c);
+const tFmt = (c, whole) => (useF() ? `${whole ? Math.round(C2F(c)) : fNum(C2F(c))} °F` : `${whole ? PV.fx(c, 0) : PV.g(c)} °C`);
+const tUnit = () => (useF() ? "°F" : "°C");
 const svModule = (st) => Object.assign({}, MODS[st.mod], st.edit);
 const svSite = (st) => ({ t_min: st.t_min, t_high: st.t_high, roof_extra: st.roof ? 10 : 0 });
 
@@ -1603,7 +1652,7 @@ function wiringSvg(m, inv, plan, mode, res, st) {
       line(x0, py, x0 - 12, py, neg, 2); line(x0 - 12, py, x0 - 12, ny, neg, 2);
       text(xEnd + 4, py - 15, "+", 11, pos, true);
       text(x0 - 26, py - 8, "−", 13, neg, true);
-      text(x0 + 4, ny - 1, `S${j + 1}  Voc ${PV.c0(r.voc_cold)} V @ ${PV.g(st.t_min)} °C`, 9, r.voc_cold > vLim ? STATUS.fail : muted);
+      text(x0 + 4, ny - 1, `S${j + 1}  Voc ${PV.c0(r.voc_cold)} V @ ${tFmt(st.t_min)}`, 9, r.voc_cold > vLim ? STATUS.fail : muted);
       rows.push([xEnd, py, ny]);
     }
     const mid = gy + HEAD + Math.max(s, 1) * ROW / 2;
@@ -1720,13 +1769,14 @@ function stringsTab() {
   const slider = h("input", { type: "range", min: "1", max: "1.5", step: "0.05", value: String(st.ratio), "aria-label": "Target DC/AC ratio",
     oninput: (e) => { ratioLbl.textContent = `Target DC/AC ${(+e.target.value).toFixed(2)}`; }, onchange: (e) => { st.ratio = Math.round(+e.target.value * 100) / 100; } });
   const roof = h("label", { class: "row", style: { gap: "10px", cursor: "pointer", fontSize: "14px" } },
-    h("span", { class: "switch" }, h("input", { type: "checkbox", checked: st.roof, onchange: (e) => set({ roof: e.target.checked }) }), h("span")), "Close roof mount (+10 °C cell)");
+    h("span", { class: "switch" }, h("input", { type: "checkbox", checked: st.roof, onchange: (e) => set({ roof: e.target.checked }) }), h("span")), `Close roof mount (+${useF() ? "18 °F" : "10 °C"} cell)`);
   const controls = card(h("div", { class: "col g12" },
     sectionTitle("Inverter, modules and site", "tune"),
     h("div", { class: "ctl" }, select("Inverter class", INVS, st.inv, (v) => set({ inv: v }, true)), select("Module class", MODS, st.mod, (v) => set({ mod: v, edit: {} }, true))),
     h("div", { class: "hscroll" }, seg(CONNS.map((c) => [c[0], CONN_SHORT[c[0]]]), mode, (v) => set({ mode: v }, true))),
     tx(CONNS.find((c) => c[0] === mode)[2], 12, { color: "var(--muted)" }),
-    h("div", { class: "row wrap", style: { gap: "12px 16px", alignItems: "flex-end" } }, numField("Record low (°C)", st.t_min, (v) => set({ t_min: v }), "tf"), numField("Design high (°C)", st.t_high, (v) => set({ t_high: v }), "tf"),
+    h("div", { class: "row wrap", style: { gap: "12px 16px", alignItems: "flex-end" } }, numField(`Record low (${tUnit()})`, tVal(st.t_min), (v) => set({ t_min: useF() ? F2C(v) : v }), "tf"),
+      numField(`Design high (${tUnit()})`, tVal(st.t_high), (v) => set({ t_high: useF() ? F2C(v) : v }), "tf"),
       h("div", { style: { paddingBottom: "8px" } }, roof)),
     h("div", { class: "row wrap", style: { gap: "10px 16px" } }, h("div", { class: "row grow", style: { gap: "10px", minWidth: "240px" } }, ratioLbl, slider),
       button("Auto-size", () => set({}, true), { icon: "auto_fix_high", small: true }))), { padding: 18 });
@@ -1744,7 +1794,7 @@ function stringsTab() {
   const tiles = h("div", { class: "tiles" },
     tile("DC power", `${PV.fx(summ.p_dc_kw, 1)} kW`, `${summ.modules} modules`), tile("DC / AC", PV.fx(summ.dc_ac, 2), `${PV.g(inv.ac_kw)} kW AC`, rcol[dcac.status]),
     tile("Strings", `${summ.strings}`, CONN_SHORT[mode]), tile("String length", `${lim.n_min_full}-${lim.n_max}`, "modules (hot - cold limits)"),
-    tile("Voc / module", `${PV.fx(summ.voc_cold_mod, 1)} V`, `at ${PV.g(st.t_min)} °C`), tile("Vmp / module", `${PV.fx(summ.vmp_hot_mod, 1)} V`, `hot cell ${PV.fx(summ.t_cell_hot, 0)} °C`));
+    tile("Voc / module", `${PV.fx(summ.voc_cold_mod, 1)} V`, `at ${tFmt(st.t_min)}`), tile("Vmp / module", `${PV.fx(summ.vmp_hot_mod, 1)} V`, `hot cell ${tFmt(summ.t_cell_hot, true)}`));
 
   const d = wiringSvg(m, inv, plan, mode, res, st);
   const [zoomBtns, diagBox] = diagramBox(d, st);
@@ -1753,7 +1803,7 @@ function stringsTab() {
 
   const checkRow = (c) => { const color = STATUS[c.status];
     return h("div", { class: "chk" }, icon(STATUS_ICON[c.status], 18, color), h("div", { class: "col g2 grow" }, h("div", { class: "k" }, c.label),
-      settings.mode === "detailed" || c.status === "fail" || c.status === "warn" ? h("div", { class: "d" }, c.why) : null),
+      settings.mode === "detailed" || c.status === "fail" || c.status === "warn" ? h("div", { class: "d" }, tempText(c.why)) : null),
     h("div", { class: "v" }, h("div", { style: { color: c.status === "fail" || c.status === "warn" ? color : null } }, c.value), h("div", { class: "muted", style: { fontWeight: 500, fontFamily: "var(--sans)", fontSize: "12px" } }, c.limit))); };
   const checkKids = [sectionTitle("Checks", "fact_check"), h("div", null, summ.checks.map(checkRow))];
   for (const r of res) if (r.strings) checkKids.push(tx(`MPPT ${r.idx}`, 12, { weight: 700, color: "var(--muted)" }), h("div", null, r.checks.map(checkRow)));
@@ -1774,7 +1824,7 @@ function stringsTab() {
     h("div", { class: "editgrid" }, EDIT_FIELDS.map(([key, lab]) => numField(lab, m[key], (v) => set({ edit: Object.assign({}, st.edit, { [key]: v }) })))),
     h("div", { class: "row wrap", style: { justifyContent: "space-between" } }, tx(`βVmp used ≈ γPmax − αIsc = ${PV.fx(PV.bVmp(m), 3)} %/°C`, 12, { color: "var(--muted)" }),
       tbtn("Reset to class values", "restart_alt", () => set({ edit: {} }))),
-    tx("Class values are typical datasheet numbers - type in your module's datasheet values for a real design.", 11.5, { color: "var(--muted)", italic: true })), { padding: 18 });
+    tx("Class values are typical datasheet numbers - type in your module's datasheet values for a real design." + (useF() ? " Module fields stay in datasheet units (°C, %/°C)." : ""), 11.5, { color: "var(--muted)", italic: true })), { padding: 18 });
 
   const allc = res.flatMap((r) => r.checks).concat(summ.checks);
   const fails = allc.filter((c) => c.status === "fail"), warns = allc.filter((c) => c.status === "warn");
@@ -1784,7 +1834,10 @@ function stringsTab() {
     "Nothing exceeds a hard limit; amber items cost energy (clipping / derating). " + [...new Set(warns.map((c) => c.label))].sort().join("; ") + ".");
   else verdict = callout("ok", "Within inverter and module limits", "Voltage, current, fusing and power checks pass for the temperatures entered.");
   const method = callout("info", "How it's calculated", "Voc at the record low (NEC 690.7 temperature-coefficient method) · Vmp hot with cell temp = high ambient + (NOCT − 20) × 1.25 · max circuit current 1.25 × Isc (690.8) · string fuses ≥ 1.56 × Isc and required when back-feed (strings − 1) × 1.25 × Isc exceeds the module fuse rating (690.9). Design aid only - confirm with the datasheets, the code edition you work under and the AHJ.");
-  return page([controls, h("div", { class: "mppts n" + plan.length }, mcards), verdict, tiles, diagram, checks, h("div", { class: "grid two", style: { "--min": "440px" } }, invCard, modCard), method]);
+  const testing = callout("caution", "In testing - check every result", h("div", { class: "col g8" },
+    tx("This sizing tool hasn't been field-tested yet. Confirm string lengths, currents and fusing against the module and inverter datasheets, the NEC edition you work under and the AHJ.", 14),
+    h("div", null, tbtn("Hide the Strings tab", "close", () => { setSetting("strings_on", false); toast("Strings tab hidden - turn it back on in Settings"); }))));
+  return page([testing, controls, h("div", { class: "mppts n" + plan.length }, mcards), verdict, tiles, diagram, checks, h("div", { class: "grid two", style: { "--min": "440px" } }, invCard, modCard), method]);
 }
 
 /* main: theme, navigation, rendering, start-up */
@@ -1818,7 +1871,7 @@ function goRoute(route) { // in-app links: "/?tab=lookup&q=fault" (home tab + se
   if (route.startsWith("/?")) {
     const q = {};
     route.slice(2).split("&").forEach((kv) => { const [k, v] = kv.split("="); q[k] = decodeURIComponent(v || ""); });
-    if (q.tab) settings.tab = q.tab;
+    if (q.tab && visibleTabs().some((x) => x[0] === q.tab)) settings.tab = q.tab;
     if (q.model) settings.model = q.model;
     S.query = q.q || ""; S.type = "all"; saveSettings();
     if (curRaw().split("?")[0] === "/") { render(); window.scrollTo(0, 0); }
@@ -1850,7 +1903,9 @@ document.addEventListener("keydown", (e) => {
 
 // ------------------------------------------------------------------ query parameters (deep links / tests) - once per route
 function applyQuery(q) {
-  if (q.tab) { const t = q.tab === "specs" ? "ref" : q.tab; if (TABS.some((x) => x[0] === t)) settings.tab = t; }
+  if (q.strings === "1" || q.strings === "0") settings.strings_on = q.strings === "1";
+  if ((q.units === "F" || q.units === "C") && q.units !== settings.temp_unit) { settings.temp_unit = q.units; PK = new Pack(PK.raw, PK.source); }
+  if (q.tab) { const t = q.tab === "specs" ? "ref" : q.tab; if (visibleTabs().some((x) => x[0] === t)) settings.tab = t; }
   if (["specs", "commission", "comms"].includes(q.sec)) S.refSec = q.sec;
   if (q.mode === "quick" || q.mode === "detailed") settings.mode = q.mode;
   if (["system", "light", "dark"].includes(q.theme)) settings.theme = q.theme;
@@ -1881,7 +1936,10 @@ function render() {
   let kids;
   try {
     if (detail) kids = detail();
-    else kids = [header(), h("main", null, (TAB_BUILD[settings.tab] || TAB_BUILD.lookup)()), rail(), bottomNav()];
+    else {
+      if (!visibleTabs().some((x) => x[0] === settings.tab)) settings.tab = "lookup";   // e.g. Strings switched off
+      kids = [header(), h("main", null, (TAB_BUILD[settings.tab] || TAB_BUILD.lookup)()), rail(), bottomNav()];
+    }
   } catch (e) {
     console.error(e);
     kids = [h("div", { class: "shell page" }, callout("danger", "Something went wrong", String(e && e.stack || e)), button("Back to start", () => { setRoute("/"); }))];

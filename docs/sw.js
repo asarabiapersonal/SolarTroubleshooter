@@ -1,5 +1,5 @@
 /* offline cache for the installed app - stale-while-revalidate, so a newer upload is picked up on the next launch */
-const CACHE = "inverter-ts-2026.11.27-3-a482b8814f";
+const CACHE = "inverter-ts-2026.11.27-3-2ede3f5e81";
 const FILES = ["./", "./index.html", "./manifest.webmanifest", "./icon-192.png", "./icon-512.png", "./apple-touch-icon.png"];
 self.addEventListener("install", (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => self.skipWaiting())); });
 self.addEventListener("activate", (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())); });

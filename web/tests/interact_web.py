@@ -129,8 +129,14 @@ async def file_tests(browser):
     check("#/flow/no-power" in pg.url, "verdict link opens the no-power guide")
     await pg.go_back()
 
-    # Strings
+    # Strings: hidden until switched on in Settings
+    check(await pg.locator(".bnav .nav-i:has-text('Strings')").count() == 0, "Strings tab hidden by default")
+    await pg.click(".bnav .nav-i:has-text('Settings')")
+    check(await pg.locator(".card:has-text('Features in testing')").count() == 1, "Settings lists 'Features in testing'")
+    await pg.click(".card:has-text('Features in testing') .switch")
+    check(await pg.locator(".bnav .nav-i:has-text('Strings')").count() == 1, "switching it on adds the Strings tab")
     await pg.click(".bnav .nav-i:has-text('Strings')")
+    check(await pg.locator(".callout:has-text('In testing')").count() == 1, "Strings tab shows the in-testing banner")
     v0 = await pg.locator(".mppts .card").first.locator(".stepper .v").first.inner_text()
     await pg.locator(".mppts .card").first.locator("button[aria-label='More: Modules / string']").click()
     v1 = await pg.locator(".mppts .card").first.locator(".stepper .v").first.inner_text()
@@ -145,10 +151,31 @@ async def file_tests(browser):
     await pg.click("button[aria-label='Fit to width']")
     await pg.click(".seg button:has-text('Combiner')")
     check("COMBINER" in await pg.inner_html(".diag svg"), "Combiner mode draws combiner boxes")
-    await pg.fill(".field:has(label:has-text('Record low')) input", "-40")
+    lbl = await pg.locator(".field:has(label:has-text('Record low')) label").inner_text()
+    check(lbl == "Record low (°F)", f"site temperatures default to °F ({lbl})")
+    check(await pg.locator(".field:has(label:has-text('Record low')) input").input_value() == "-4", "default record low shows as -4 °F (-20 °C)")
+    await pg.fill(".field:has(label:has-text('Record low')) input", "-22")
     await pg.locator(".field:has(label:has-text('Record low')) input").press("Enter")
     await pg.wait_for_timeout(50)
-    check("at -40 °C" in await pg.locator(".tiles").inner_text(), "record-low field updates the Voc tile")
+    check("at -22 °F" in await pg.locator(".tiles").inner_text(), "record-low °F entry updates the Voc tile")
+    check("@ -22 °F" in await pg.inner_html(".diag svg"), "diagram labels use °F")
+    await pg.click(".bnav .nav-i:has-text('Settings')")
+    await pg.click(".seg button:has-text('°C')")
+    await pg.click(".bnav .nav-i:has-text('Strings')")
+    check(await pg.locator(".field:has(label:has-text('Record low')) input").input_value() == "-30", "switching to °C shows -22 °F as -30 °C")
+    check("at -30 °C" in await pg.locator(".tiles").inner_text(), "tiles follow °C")
+    await pg.click(".callout button:has-text('Hide the Strings tab')")
+    check(await pg.locator(".bnav .nav-i:has-text('Strings')").count() == 0 and await pg.locator(".nav-i.on").first.inner_text() == "Settings",
+          "'Hide the Strings tab' removes it and returns to Settings")
+
+    # manual temperatures: °F with the original °C in brackets
+    await pg.goto(url + "#/fault/sca-tempover?mode=quick&units=F")
+    body = await pg.locator(".page").first.inner_text()
+    check("-22 to +140 °F (-30 to +60 °C)" in body, "manual range shows °F with the °C original")
+    await pg.goto(url + "#/fault/sca-tempover?mode=quick&units=C")
+    body = await pg.locator(".page").first.inner_text()
+    check("°F" not in body and "-30 to +60 °C" in body, "°C setting shows the manual text unchanged")
+    await pg.goto(url + "#/?units=F")
 
     # settings persist across reload
     await pg.click(".bnav .nav-i:has-text('Settings')")

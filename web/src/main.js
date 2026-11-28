@@ -29,7 +29,7 @@ function goRoute(route) { // in-app links: "/?tab=lookup&q=fault" (home tab + se
   if (route.startsWith("/?")) {
     const q = {};
     route.slice(2).split("&").forEach((kv) => { const [k, v] = kv.split("="); q[k] = decodeURIComponent(v || ""); });
-    if (q.tab) settings.tab = q.tab;
+    if (q.tab && visibleTabs().some((x) => x[0] === q.tab)) settings.tab = q.tab;
     if (q.model) settings.model = q.model;
     S.query = q.q || ""; S.type = "all"; saveSettings();
     if (curRaw().split("?")[0] === "/") { render(); window.scrollTo(0, 0); }
@@ -61,7 +61,9 @@ document.addEventListener("keydown", (e) => {
 
 // ------------------------------------------------------------------ query parameters (deep links / tests) - once per route
 function applyQuery(q) {
-  if (q.tab) { const t = q.tab === "specs" ? "ref" : q.tab; if (TABS.some((x) => x[0] === t)) settings.tab = t; }
+  if (q.strings === "1" || q.strings === "0") settings.strings_on = q.strings === "1";
+  if ((q.units === "F" || q.units === "C") && q.units !== settings.temp_unit) { settings.temp_unit = q.units; PK = new Pack(PK.raw, PK.source); }
+  if (q.tab) { const t = q.tab === "specs" ? "ref" : q.tab; if (visibleTabs().some((x) => x[0] === t)) settings.tab = t; }
   if (["specs", "commission", "comms"].includes(q.sec)) S.refSec = q.sec;
   if (q.mode === "quick" || q.mode === "detailed") settings.mode = q.mode;
   if (["system", "light", "dark"].includes(q.theme)) settings.theme = q.theme;
@@ -92,7 +94,10 @@ function render() {
   let kids;
   try {
     if (detail) kids = detail();
-    else kids = [header(), h("main", null, (TAB_BUILD[settings.tab] || TAB_BUILD.lookup)()), rail(), bottomNav()];
+    else {
+      if (!visibleTabs().some((x) => x[0] === settings.tab)) settings.tab = "lookup";   // e.g. Strings switched off
+      kids = [header(), h("main", null, (TAB_BUILD[settings.tab] || TAB_BUILD.lookup)()), rail(), bottomNav()];
+    }
   } catch (e) {
     console.error(e);
     kids = [h("div", { class: "shell page" }, callout("danger", "Something went wrong", String(e && e.stack || e)), button("Back to start", () => { setRoute("/"); }))];

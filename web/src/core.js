@@ -87,7 +87,9 @@ const brandFg = (b) => (S.dark ? BRAND_TEXT_DARK[b] : BRAND_COLOR[b]);
 const PRIMARY = () => (S.dark ? "#5DB3EE" : "#0B4F7C");
 
 // ------------------------------------------------------------------ settings (localStorage, with in-memory fallback)
-const DEFAULTS = { mode: "quick", theme: "system", model: "all", tab: "lookup", update_url: DEFAULT_UPDATE_URL, support_email: "", tech_name: "" };
+const DEFAULTS = { mode: "quick", theme: "system", model: "all", tab: "lookup", update_url: DEFAULT_UPDATE_URL, support_email: "", tech_name: "",
+  temp_unit: "F",        // °F by default; manual values keep their original °C in brackets
+  strings_on: false };   // Strings sizing tool: off until it has been field-tested
 const store = {
   get(key, fallback) { try { const v = localStorage.getItem("it." + key); return v === null ? fallback : JSON.parse(v); } catch (e) { return fallback; } },
   set(key, v) { try { localStorage.setItem("it." + key, JSON.stringify(v)); } catch (e) { /* storage blocked (some file:// browsers) */ } },
@@ -103,6 +105,36 @@ const S = {
   scroll: {}, stack: [], qRoute: null, memRoute: "/",
   get mode() { return settings.mode; }, get model() { return settings.model; }, get tab() { return settings.tab; },
 };
+
+// ------------------------------------------------------------------ temperature units
+// Manual text quotes °C. In °F mode every temperature is shown in °F with the original in brackets:
+// "-30 to +60 °C" -> "-22 to +140 °F (-30 to +60 °C)", "95 °C" -> "203 °F (95 °C)".
+// "±2 °C" is a tolerance (a difference), so it converts without the +32 offset: "±3.6 °F (±2 °C)".
+const C2F = (c) => c * 9 / 5 + 32;
+const F2C = (f) => (f - 32) * 5 / 9;
+const useF = () => settings.temp_unit !== "C";
+function fNum(x, plus) {
+  const r = Math.round(x * 10) / 10;
+  const s = Math.abs(r - Math.round(r)) < 1e-9 ? String(Math.round(r)) : r.toFixed(1);
+  return (plus && r >= 0 ? "+" : "") + (s === "-0" ? "0" : s);
+}
+const NUM = "([+\\-−]?\\d+(?:\\.\\d+)?)";
+const TEMP_RE = new RegExp(`${NUM}(\\s*(?:to|–)\\s*)${NUM}\\s?°C|±\\s?(\\d+(?:\\.\\d+)?)\\s?°C|${NUM}\\s?°C`, "g");
+const pnum = (s) => Number(s.replace("−", "-"));
+function tempText(s) {
+  if (!useF() || typeof s !== "string" || s.indexOf("°C") < 0) return s;
+  return s.replace(TEMP_RE, (m, a, sep, b, tol, one) => {
+    if (a !== undefined) return `${fNum(C2F(pnum(a)), /^\+/.test(a))}${sep}${fNum(C2F(pnum(b)), /^\+/.test(b))} °F (${m})`;
+    if (tol !== undefined) return `±${fNum(pnum(tol) * 1.8)} °F (${m})`;
+    return `${fNum(C2F(pnum(one)), /^\+/.test(one))} °F (${m})`;
+  });
+}
+function localizeTemps(o) { // deep copy of the pack with every string run through tempText
+  if (typeof o === "string") return tempText(o);
+  if (Array.isArray(o)) return o.map(localizeTemps);
+  if (o && typeof o === "object") { const out = {}; for (const k in o) out[k] = localizeTemps(o[k]); return out; }
+  return o;
+}
 
 // ------------------------------------------------------------------ data pack
 function vkey(v) { return String(v).split(/[.\-]/).map((x) => (/^\d+$/.test(x) ? Number(x) : x)); }
@@ -132,8 +164,9 @@ function validatePack(p) {
 }
 
 class Pack {
-  constructor(raw, source) {
-    this.raw = raw; this.source = source; this.version = raw.version; this.docs = raw.docs;
+  constructor(raw0, source) {
+    const raw = useF() ? localizeTemps(raw0) : raw0;   // display copy; raw0 stays as published
+    this.raw = raw0; this.source = source; this.version = raw.version; this.docs = raw.docs;
     this.modelList = raw.models; this.models = Object.fromEntries(raw.models.map((m) => [m.id, m]));
     this.faultList = raw.faults; this.faults = Object.fromEntries(raw.faults.map((f) => [f.id, f]));
     this.flowList = raw.flows; this.flows = Object.fromEntries(raw.flows.map((f) => [f.id, f]));

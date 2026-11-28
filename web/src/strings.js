@@ -18,6 +18,10 @@ function stringsQuery(q) { // deep links / tests: ?tab=strings&inv=6&mod=1&conn=
   if (/^\d+$/.test(q.mod || "") && +q.mod < MODS.length) { st.mod = +q.mod; st.plan = null; st.edit = {}; }
   if (q.conn in CONN_SHORT) { st.mode = q.conn; st.plan = null; }
 }
+// site temperatures are kept in °C (the math and the datasheets use °C) and shown in the chosen unit
+const tVal = (c) => (useF() ? Number(fNum(C2F(c))) : c);
+const tFmt = (c, whole) => (useF() ? `${whole ? Math.round(C2F(c)) : fNum(C2F(c))} °F` : `${whole ? PV.fx(c, 0) : PV.g(c)} °C`);
+const tUnit = () => (useF() ? "°F" : "°C");
 const svModule = (st) => Object.assign({}, MODS[st.mod], st.edit);
 const svSite = (st) => ({ t_min: st.t_min, t_high: st.t_high, roof_extra: st.roof ? 10 : 0 });
 
@@ -68,7 +72,7 @@ function wiringSvg(m, inv, plan, mode, res, st) {
       line(x0, py, x0 - 12, py, neg, 2); line(x0 - 12, py, x0 - 12, ny, neg, 2);
       text(xEnd + 4, py - 15, "+", 11, pos, true);
       text(x0 - 26, py - 8, "−", 13, neg, true);
-      text(x0 + 4, ny - 1, `S${j + 1}  Voc ${PV.c0(r.voc_cold)} V @ ${PV.g(st.t_min)} °C`, 9, r.voc_cold > vLim ? STATUS.fail : muted);
+      text(x0 + 4, ny - 1, `S${j + 1}  Voc ${PV.c0(r.voc_cold)} V @ ${tFmt(st.t_min)}`, 9, r.voc_cold > vLim ? STATUS.fail : muted);
       rows.push([xEnd, py, ny]);
     }
     const mid = gy + HEAD + Math.max(s, 1) * ROW / 2;
@@ -185,13 +189,14 @@ function stringsTab() {
   const slider = h("input", { type: "range", min: "1", max: "1.5", step: "0.05", value: String(st.ratio), "aria-label": "Target DC/AC ratio",
     oninput: (e) => { ratioLbl.textContent = `Target DC/AC ${(+e.target.value).toFixed(2)}`; }, onchange: (e) => { st.ratio = Math.round(+e.target.value * 100) / 100; } });
   const roof = h("label", { class: "row", style: { gap: "10px", cursor: "pointer", fontSize: "14px" } },
-    h("span", { class: "switch" }, h("input", { type: "checkbox", checked: st.roof, onchange: (e) => set({ roof: e.target.checked }) }), h("span")), "Close roof mount (+10 °C cell)");
+    h("span", { class: "switch" }, h("input", { type: "checkbox", checked: st.roof, onchange: (e) => set({ roof: e.target.checked }) }), h("span")), `Close roof mount (+${useF() ? "18 °F" : "10 °C"} cell)`);
   const controls = card(h("div", { class: "col g12" },
     sectionTitle("Inverter, modules and site", "tune"),
     h("div", { class: "ctl" }, select("Inverter class", INVS, st.inv, (v) => set({ inv: v }, true)), select("Module class", MODS, st.mod, (v) => set({ mod: v, edit: {} }, true))),
     h("div", { class: "hscroll" }, seg(CONNS.map((c) => [c[0], CONN_SHORT[c[0]]]), mode, (v) => set({ mode: v }, true))),
     tx(CONNS.find((c) => c[0] === mode)[2], 12, { color: "var(--muted)" }),
-    h("div", { class: "row wrap", style: { gap: "12px 16px", alignItems: "flex-end" } }, numField("Record low (°C)", st.t_min, (v) => set({ t_min: v }), "tf"), numField("Design high (°C)", st.t_high, (v) => set({ t_high: v }), "tf"),
+    h("div", { class: "row wrap", style: { gap: "12px 16px", alignItems: "flex-end" } }, numField(`Record low (${tUnit()})`, tVal(st.t_min), (v) => set({ t_min: useF() ? F2C(v) : v }), "tf"),
+      numField(`Design high (${tUnit()})`, tVal(st.t_high), (v) => set({ t_high: useF() ? F2C(v) : v }), "tf"),
       h("div", { style: { paddingBottom: "8px" } }, roof)),
     h("div", { class: "row wrap", style: { gap: "10px 16px" } }, h("div", { class: "row grow", style: { gap: "10px", minWidth: "240px" } }, ratioLbl, slider),
       button("Auto-size", () => set({}, true), { icon: "auto_fix_high", small: true }))), { padding: 18 });
@@ -209,7 +214,7 @@ function stringsTab() {
   const tiles = h("div", { class: "tiles" },
     tile("DC power", `${PV.fx(summ.p_dc_kw, 1)} kW`, `${summ.modules} modules`), tile("DC / AC", PV.fx(summ.dc_ac, 2), `${PV.g(inv.ac_kw)} kW AC`, rcol[dcac.status]),
     tile("Strings", `${summ.strings}`, CONN_SHORT[mode]), tile("String length", `${lim.n_min_full}-${lim.n_max}`, "modules (hot - cold limits)"),
-    tile("Voc / module", `${PV.fx(summ.voc_cold_mod, 1)} V`, `at ${PV.g(st.t_min)} °C`), tile("Vmp / module", `${PV.fx(summ.vmp_hot_mod, 1)} V`, `hot cell ${PV.fx(summ.t_cell_hot, 0)} °C`));
+    tile("Voc / module", `${PV.fx(summ.voc_cold_mod, 1)} V`, `at ${tFmt(st.t_min)}`), tile("Vmp / module", `${PV.fx(summ.vmp_hot_mod, 1)} V`, `hot cell ${tFmt(summ.t_cell_hot, true)}`));
 
   const d = wiringSvg(m, inv, plan, mode, res, st);
   const [zoomBtns, diagBox] = diagramBox(d, st);
@@ -218,7 +223,7 @@ function stringsTab() {
 
   const checkRow = (c) => { const color = STATUS[c.status];
     return h("div", { class: "chk" }, icon(STATUS_ICON[c.status], 18, color), h("div", { class: "col g2 grow" }, h("div", { class: "k" }, c.label),
-      settings.mode === "detailed" || c.status === "fail" || c.status === "warn" ? h("div", { class: "d" }, c.why) : null),
+      settings.mode === "detailed" || c.status === "fail" || c.status === "warn" ? h("div", { class: "d" }, tempText(c.why)) : null),
     h("div", { class: "v" }, h("div", { style: { color: c.status === "fail" || c.status === "warn" ? color : null } }, c.value), h("div", { class: "muted", style: { fontWeight: 500, fontFamily: "var(--sans)", fontSize: "12px" } }, c.limit))); };
   const checkKids = [sectionTitle("Checks", "fact_check"), h("div", null, summ.checks.map(checkRow))];
   for (const r of res) if (r.strings) checkKids.push(tx(`MPPT ${r.idx}`, 12, { weight: 700, color: "var(--muted)" }), h("div", null, r.checks.map(checkRow)));
@@ -239,7 +244,7 @@ function stringsTab() {
     h("div", { class: "editgrid" }, EDIT_FIELDS.map(([key, lab]) => numField(lab, m[key], (v) => set({ edit: Object.assign({}, st.edit, { [key]: v }) })))),
     h("div", { class: "row wrap", style: { justifyContent: "space-between" } }, tx(`βVmp used ≈ γPmax − αIsc = ${PV.fx(PV.bVmp(m), 3)} %/°C`, 12, { color: "var(--muted)" }),
       tbtn("Reset to class values", "restart_alt", () => set({ edit: {} }))),
-    tx("Class values are typical datasheet numbers - type in your module's datasheet values for a real design.", 11.5, { color: "var(--muted)", italic: true })), { padding: 18 });
+    tx("Class values are typical datasheet numbers - type in your module's datasheet values for a real design." + (useF() ? " Module fields stay in datasheet units (°C, %/°C)." : ""), 11.5, { color: "var(--muted)", italic: true })), { padding: 18 });
 
   const allc = res.flatMap((r) => r.checks).concat(summ.checks);
   const fails = allc.filter((c) => c.status === "fail"), warns = allc.filter((c) => c.status === "warn");
@@ -249,5 +254,8 @@ function stringsTab() {
     "Nothing exceeds a hard limit; amber items cost energy (clipping / derating). " + [...new Set(warns.map((c) => c.label))].sort().join("; ") + ".");
   else verdict = callout("ok", "Within inverter and module limits", "Voltage, current, fusing and power checks pass for the temperatures entered.");
   const method = callout("info", "How it's calculated", "Voc at the record low (NEC 690.7 temperature-coefficient method) · Vmp hot with cell temp = high ambient + (NOCT − 20) × 1.25 · max circuit current 1.25 × Isc (690.8) · string fuses ≥ 1.56 × Isc and required when back-feed (strings − 1) × 1.25 × Isc exceeds the module fuse rating (690.9). Design aid only - confirm with the datasheets, the code edition you work under and the AHJ.");
-  return page([controls, h("div", { class: "mppts n" + plan.length }, mcards), verdict, tiles, diagram, checks, h("div", { class: "grid two", style: { "--min": "440px" } }, invCard, modCard), method]);
+  const testing = callout("caution", "In testing - check every result", h("div", { class: "col g8" },
+    tx("This sizing tool hasn't been field-tested yet. Confirm string lengths, currents and fusing against the module and inverter datasheets, the NEC edition you work under and the AHJ.", 14),
+    h("div", null, tbtn("Hide the Strings tab", "close", () => { setSetting("strings_on", false); toast("Strings tab hidden - turn it back on in Settings"); }))));
+  return page([testing, controls, h("div", { class: "mppts n" + plan.length }, mcards), verdict, tiles, diagram, checks, h("div", { class: "grid two", style: { "--min": "440px" } }, invCard, modCard), method]);
 }

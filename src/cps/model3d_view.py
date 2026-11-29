@@ -26,52 +26,129 @@ def part_on(p, o):
     return all(o.get(k) for k in (p.get("opt") or [])) and not (p.get("hide") and o.get(p["hide"]))
 
 
+def _extent(p):
+    """Local extents (sx, sy, sz) in mm, unrotated (mirrors m3Extent in web/src/model3d.js)."""
+    def ax(a, b):
+        return {"x": (a, b, b), "y": (b, a, b), "z": (b, b, a)}[p["axis"]]
+    sh = p["shape"]
+    if sh == "box":
+        return tuple(p["size"])
+    if sh == "grid":
+        return tuple(v + (n - 1) * q for v, n, q in zip(p["size"], p["n"], p["pitch"]))
+    if sh == "cyl":
+        return ax(p["size"][1], p["size"][0])
+    if sh == "ring":
+        return ax(p["size"][1], p["size"][0] + p["size"][1])
+    if sh == "lathe":
+        hs = [q[1] for q in p["prof"]]
+        return ax(max(hs) - min(hs), 2 * max(q[0] for q in p["prof"]))
+    if sh == "ext":
+        us, vs = [q[0] for q in p["pts"]], [q[1] for q in p["pts"]]
+        du, dv = max(us) - min(us), max(vs) - min(vs)
+        return {"z": (du, dv, p["depth"]), "x": (p["depth"], dv, du), "y": (du, p["depth"], dv)}[p["axis"]]
+    return (0, 0, 0)
+
+
+def _centre(p):
+    x, y, z = p["at"]
+    if p["shape"] == "ext":
+        us, vs = [q[0] for q in p["pts"]], [q[1] for q in p["pts"]]
+        cu, cv = (max(us) + min(us)) / 2, (max(vs) + min(vs)) / 2
+        return {"z": (x + cu, y + cv, z), "x": (x, y + cv, z + cu), "y": (x + cu, y, z + cv)}[p["axis"]]
+    if p["shape"] == "lathe":
+        hs = [q[1] for q in p["prof"]]
+        c = (max(hs) + min(hs)) / 2
+        return {"x": (x + c, y, z), "y": (x, y + c, z), "z": (x, y, z + c)}[p["axis"]]
+    return (x, y, z)
+
+
 def elevation_items(m, view, o):
-    """Rectangles / ellipses for a front (x, y) or left-side (z, y) elevation, far parts first."""
-    items = []
+    """Primitives for a front (x, y) or left-side (z, y) elevation, clearance zones first, then far to near
+    (mirrors m3Prims in web/src/model3d.js)."""
+    front = view == "front"
+    look = "z" if front else "x"
+    proj = (lambda q: (q[0], q[1], q[2])) if front else (lambda q: (q[2], q[1], -q[0]))
+    out = []
     for p in m["parts"]:
         if not part_on(p, o) or p.get("frame") == "world":
             continue
-        x, y, z = p["at"]
-        if p["shape"] == "box":
-            sx, sy, sz = p["size"]
-            rnd = False
+        clear = p["grp"] == "Clearances"
+        base = {"mat": p["mat"], "name": p["name"], "clear": clear}
+        if p["shape"] == "tube":
+            pts = [proj(q) for q in p["path"]]
+            out.append({**base, "k": "line", "pts": [(q[0], q[1]) for q in pts], "w": p["dia"], "depth": max(q[2] for q in pts)})
+            continue
+        cu, cy, cd = proj(_centre(p))
+        e = _extent(p)
+        ew, eh = (e[0], e[1]) if front else (e[2], e[1])
+        if p["shape"] == "ext" and p["axis"] == look:
+            off = (p["at"][0], p["at"][1]) if front else (p["at"][2], p["at"][1])
+            pts = [(off[0] + u, off[1] + v) for u, v in p["pts"]]
+            holes = [[(off[0] + u, off[1] + v) for u, v in hl] for hl in p.get("holes") or []]
+            out.append({**base, "k": "poly", "pts": pts, "holes": holes, "depth": cd})
+        elif p["shape"] in ("cyl", "lathe", "ring") and p["axis"] == look:
+            out.append({**base, "k": "ring" if p["shape"] == "ring" else "ellipse", "u": cu, "y": cy, "w": ew, "h": eh,
+                        "sw": p["size"][1] if p["shape"] == "ring" else 0, "depth": cd})
+        elif p["shape"] == "grid":
+            nx, ny, nz = p["n"]
+            px, py, pz = p["pitch"]
+            sw, sh = (p["size"][0], p["size"][1]) if front else (p["size"][2], p["size"][1])
+            nu, pu = (nx, px) if front else (nz, pz)
+            for a in range(nu):
+                for bb in range(ny):
+                    out.append({**base, "k": "rect", "u": cu + (a - (nu - 1) / 2) * pu, "y": cy + (bb - (ny - 1) / 2) * py, "w": sw, "h": sh, "depth": cd})
         else:
-            dia, ln = p["size"]
-            sx, sy, sz = {"x": (ln, dia, dia), "y": (dia, ln, dia), "z": (dia, dia, ln)}[p["axis"]]
-            rnd = (view == "front" and p["axis"] == "z") or (view == "left" and p["axis"] == "x")
-        if view == "front":
-            u, w, depth = x, sx, z
-        else:
-            u, w, depth = z, sz, -x
-        items.append({"u": u, "y": y, "w": w, "h": sy, "depth": depth, "round": rnd, "mat": p["mat"], "name": p["name"],
-                      "clear": p["grp"] == "Clearances"})
-    items.sort(key=lambda it: (not it["clear"], it["depth"]))   # clearance zones underneath, then far to near
-    return items
+            out.append({**base, "k": "rect", "u": cu, "y": cy, "w": ew, "h": eh, "depth": cd})
+    out.sort(key=lambda it: (not it["clear"], it["depth"]))
+    return out
 
 
 def _elev(app, m, view, o, width):
     p = app.p
     mats = app.pack.raw["models3d"]["materials"]
     items = elevation_items(m, view, o)
-    u0 = min(it["u"] - it["w"] / 2 for it in items)
-    u1 = max(it["u"] + it["w"] / 2 for it in items)
-    y0 = min(it["y"] - it["h"] / 2 for it in items)
-    y1 = max(it["y"] + it["h"] / 2 for it in items)
+    xs, ys = [], []
+    for it in items:
+        if "pts" in it:
+            xs += [q[0] for q in it["pts"]]
+            ys += [q[1] for q in it["pts"]]
+        else:
+            xs += [it["u"] - it["w"] / 2, it["u"] + it["w"] / 2]
+            ys += [it["y"] - it["h"] / 2, it["y"] + it["h"] / 2]
+    u0, u1, y0, y1 = min(xs), max(xs), min(ys), max(ys)
     pad = 40
     W, H = (u1 - u0) + 2 * pad, (y1 - y0) + 2 * pad
     sc = min(width / W, 360 / H)
-    ox, oy = (-u0 + pad) * sc, (y1 + pad) * sc
+    X = lambda u: (u - u0 + pad) * sc
+    Y = lambda v: (y1 + pad - v) * sc
     shapes = []
-    stroke = ft.Paint(color=ft.Colors.with_opacity(0.55, "#1B232B"), stroke_width=1, style=ft.PaintingStyle.STROKE)
     for it in items:
         col, op = mats[it["mat"]][0], mats[it["mat"]][3]
         fill = ft.Paint(color=ft.Colors.with_opacity(op, col) if op < 1 else col, style=ft.PaintingStyle.FILL)
-        x, y, w, h = ox + (it["u"] - it["w"] / 2) * sc, oy - (it["y"] + it["h"] / 2) * sc, it["w"] * sc, it["h"] * sc
-        edge = ft.Paint(color=ft.Colors.with_opacity(0.6, col), stroke_width=1, style=ft.PaintingStyle.STROKE) if it["clear"] else stroke
-        if it["round"]:
-            shapes += [cv.Oval(x, y, w, h, fill), cv.Oval(x, y, w, h, edge)]
+        sw = 1 if (it.get("w", 30) > 25 or "pts" in it) else 0.5
+        edge = ft.Paint(color=ft.Colors.with_opacity(0.6, col) if it["clear"] else ft.Colors.with_opacity(0.5, "#1B232B"),
+                        stroke_width=sw, style=ft.PaintingStyle.STROKE)
+        k = it["k"]
+        if k == "line":
+            elems = [cv.Path.MoveTo(X(it["pts"][0][0]), Y(it["pts"][0][1]))] + [cv.Path.LineTo(X(a), Y(b)) for a, b in it["pts"][1:]]
+            shapes.append(cv.Path(elems, paint=ft.Paint(color=col, stroke_width=max(1, it["w"] * sc), style=ft.PaintingStyle.STROKE,
+                                                        stroke_cap=ft.StrokeCap.ROUND, stroke_join=ft.StrokeJoin.ROUND)))
+        elif k == "poly":
+            area = lambda r: sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(r, r[1:] + r[:1]))
+            outer = it["pts"]
+            rings = [outer] + [hl if area(hl) * area(outer) < 0 else hl[::-1] for hl in it["holes"]]   # opposite winding = hole (non-zero fill)
+            elems = []
+            for ring in rings:
+                elems += [cv.Path.MoveTo(X(ring[0][0]), Y(ring[0][1]))] + [cv.Path.LineTo(X(a), Y(b)) for a, b in ring[1:]] + [cv.Path.Close()]
+            shapes += [cv.Path(elems, paint=fill), cv.Path(elems, paint=edge)]
+        elif k in ("ellipse", "ring"):
+            x, y, w, h = X(it["u"] - (it["w"] - it["sw"]) / 2), Y(it["y"] + (it["h"] - it["sw"]) / 2), (it["w"] - it["sw"]) * sc, (it["h"] - it["sw"]) * sc
+            if k == "ring":
+                shapes.append(cv.Oval(x, y, w, h, ft.Paint(color=col, stroke_width=max(0.5, it["sw"] * sc), style=ft.PaintingStyle.STROKE)))
+            else:
+                shapes += [cv.Oval(x, y, w, h, fill), cv.Oval(x, y, w, h, edge)]
         else:
+            x, y, w, h = X(it["u"] - it["w"] / 2), Y(it["y"] + it["h"] / 2), it["w"] * sc, it["h"] * sc
             shapes += [cv.Rect(x, y, w, h, paint=fill), cv.Rect(x, y, w, h, paint=edge)]
     return ft.Column([ft.Container(cv.Canvas(shapes=shapes, width=W * sc, height=H * sc), width=W * sc, height=H * sc),
                       T("Front" if view == "front" else "Left side", size=12, weight=ft.FontWeight.W_700, color=p.muted)],

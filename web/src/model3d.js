@@ -16,6 +16,54 @@ function m3Opts(m) {   // option state per model (kept for the session)
 }
 const m3PartOn = (p, o) => (!p.opt || p.opt.every((k) => o[k])) && !(p.hide && o[p.hide]);
 
+// ---- part geometry (metres, centred on the part's `at`; tubes use absolute points)
+function m3Axis(T, g, axis) {   // lathe / cylinder geometry is built along +Y
+  if (axis === "x") g.rotateZ(-Math.PI / 2); else if (axis === "z") g.rotateX(Math.PI / 2);
+  return g;
+}
+function m3Geometry(T, p) {
+  const s = (v) => v * MM;
+  switch (p.shape) {
+    case "box": {
+      const [w, hh, d] = p.size.map(s);
+      return p.r ? new T.RoundedBoxGeometry(w, hh, d, 3, Math.min(s(p.r), Math.min(w, hh, d) * 0.49)) : new T.BoxGeometry(w, hh, d);
+    }
+    case "cyl": return m3Axis(T, new T.CylinderGeometry(s(p.size[0]) / 2, s(p.size[0]) / 2, s(p.size[1]), p.size[0] > 40 ? 40 : 20), p.axis);
+    case "ring": {
+      const g = new T.TorusGeometry(s(p.size[0]) / 2, s(p.size[1]) / 2, 8, 40);   // lies in XY: faces Z
+      if (p.axis === "x") g.rotateY(Math.PI / 2); else if (p.axis === "y") g.rotateX(Math.PI / 2);
+      return g;
+    }
+    case "lathe": {
+      let pr = p.prof;
+      if (pr[pr.length - 1][1] < pr[0][1]) pr = pr.slice().reverse();   // keep faces pointing out when the profile runs down the axis
+      return m3Axis(T, new T.LatheGeometry(pr.map(([r, hh]) => new T.Vector2(s(r), s(hh))), 28), p.axis);
+    }
+    case "ext": {
+      const sh = new T.Shape(p.pts.map(([u, v]) => new T.Vector2(s(u), s(v))));
+      for (const hole of p.holes || []) sh.holes.push(new T.Path(hole.map(([u, v]) => new T.Vector2(s(u), s(v)))));
+      const D = s(p.depth), b = Math.min(s(p.bevel || 0), D * 0.45);
+      const g = new T.ExtrudeGeometry(sh, { depth: Math.max(D - 2 * b, 0.0002), bevelEnabled: b > 0, bevelThickness: b, bevelSize: b, bevelOffset: -b,
+        bevelSegments: 3, curveSegments: 8 });
+      g.translate(0, 0, -D / 2 + b);
+      if (p.axis === "x") g.rotateY(-Math.PI / 2); else if (p.axis === "y") g.rotateX(Math.PI / 2);
+      return g;
+    }
+    case "tube": {
+      const c = new T.CatmullRomCurve3(p.path.map(([x, y, z]) => new T.Vector3(s(x), s(y), s(z))));
+      return new T.TubeGeometry(c, Math.max(32, p.path.length * 18), s(p.dia) / 2, 10, false);
+    }
+    case "grid": return new T.BoxGeometry(...p.size.map(s));
+  }
+  throw new Error("unknown 3D part shape " + p.shape);
+}
+function m3Edges(p) {   // outline edges on the larger solids only (keeps small parts and curved shapes clean)
+  if (p.edges !== undefined) return p.edges;
+  if (p.shape === "box" || p.shape === "cyl") return Math.max(...p.size) >= 30;
+  if (p.shape === "ext") return p.depth >= 3;
+  return false;
+}
+
 class V3 {
   constructor(m) {
     try { this.init(m); } catch (err) { try { if (this.renderer) { this.renderer.dispose(); this.renderer.forceContextLoss(); } } catch (e2) { /* ignore */ } throw err; }
@@ -28,18 +76,21 @@ class V3 {
     this.wrap = h("div", { class: "v3d" }, this.canvas, this.lbls);
     const r = this.renderer = new T.WebGLRenderer({ canvas: this.canvas, antialias: true, alpha: true });
     r.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    r.outputColorSpace = T.SRGBColorSpace; r.toneMapping = T.NeutralToneMapping; r.toneMappingExposure = 1.3;
+    r.outputColorSpace = T.SRGBColorSpace; r.toneMapping = T.NeutralToneMapping; r.toneMappingExposure = 1.15;
     r.shadowMap.enabled = true; r.shadowMap.type = T.PCFShadowMap;
     const sc = this.scene = new T.Scene();
     this.cam = new T.PerspectiveCamera(32, 1, 0.02, 60);
     this.ctl = new T.OrbitControls(this.cam, this.canvas);
     this.ctl.screenSpacePanning = true; this.ctl.maxPolarAngle = Math.PI * 0.98;
     this.ctl.addEventListener("change", () => this.req());
-    sc.add(new T.HemisphereLight(0xffffff, 0xa4adb6, 2.0));
-    const key = this.key = new T.DirectionalLight(0xffffff, 2.3);
+    const pm = new T.PMREMGenerator(r);   // soft studio reflections so satin covers and metal parts read correctly
+    this.envTex = sc.environment = pm.fromScene(new T.RoomEnvironment(), 0.04).texture; pm.dispose();
+    sc.environmentIntensity = 0.55;
+    sc.add(new T.HemisphereLight(0xffffff, 0xa4adb6, 1.1));
+    const key = this.key = new T.DirectionalLight(0xffffff, 2.0);
     key.castShadow = true; key.shadow.mapSize.set(2048, 2048); key.shadow.bias = -0.0004; key.shadow.normalBias = 0.012;
     sc.add(key, key.target);
-    const fill = new T.DirectionalLight(0xffffff, 0.75); fill.position.set(2.4, 1.1, -1.6); sc.add(fill);
+    const fill = new T.DirectionalLight(0xffffff, 0.55); fill.position.set(2.4, 1.1, -1.6); sc.add(fill);
     this.ground = new T.Mesh(new T.PlaneGeometry(1, 1), new T.ShadowMaterial({ opacity: 0.2 }));
     this.ground.rotation.x = -Math.PI / 2; this.ground.receiveShadow = true; sc.add(this.ground);
 
@@ -57,20 +108,22 @@ class V3 {
     this.obj.position.set(-pv[0] * MM, -pv[1] * MM, -pv[2] * MM);
     this.meshes = [];
     for (const p of m.parts) {
-      let g;
-      if (p.shape === "box") {
-        const [w, hh, d] = p.size.map((v) => v * MM);
-        g = p.r ? new T.RoundedBoxGeometry(w, hh, d, 3, Math.min(p.r * MM, Math.min(w, hh, d) * 0.49)) : new T.BoxGeometry(w, hh, d);
-      } else {
-        g = new T.CylinderGeometry(p.size[0] / 2 * MM, p.size[0] / 2 * MM, p.size[1] * MM, p.size[0] > 40 ? 40 : 24);
-        if (p.axis === "x") g.rotateZ(Math.PI / 2); else if (p.axis === "z") g.rotateX(Math.PI / 2);
-      }
-      const mesh = new T.Mesh(g, this.mats[p.mat]);
-      mesh.position.set(p.at[0] * MM, p.at[1] * MM, p.at[2] * MM);
+      const g = m3Geometry(T, p), mat = this.mats[p.mat];
+      let mesh;
+      if (p.shape === "grid") {   // one draw call for a field of vent slots / fins
+        const [nx, ny, nz] = p.n, [px, py, pz] = p.pitch.map((v) => v * MM), d = new T.Object3D();
+        mesh = new T.InstancedMesh(g, mat, nx * ny * nz);
+        let i = 0;
+        for (let a = 0; a < nx; a++) for (let b = 0; b < ny; b++) for (let c = 0; c < nz; c++) {
+          d.position.set((a - (nx - 1) / 2) * px, (b - (ny - 1) / 2) * py, (c - (nz - 1) / 2) * pz); d.updateMatrix(); mesh.setMatrixAt(i++, d.matrix);
+        }
+      } else mesh = new T.Mesh(g, mat);
+      if (p.shape !== "tube") mesh.position.set(p.at[0] * MM, p.at[1] * MM, p.at[2] * MM);
+      if (p.rot) mesh.rotation.set(...p.rot.map((v) => v * Math.PI / 180));
       const solid = M[p.mat][3] >= 1;
       mesh.castShadow = solid; mesh.receiveShadow = solid;
       mesh.userData = { part: p, base: mesh.position.clone() };
-      if (solid && (p.shape === "box" || p.size[0] >= 30)) mesh.add(new T.LineSegments(new T.EdgesGeometry(g, p.r ? 40 : 25), this.edgeMat));
+      if (solid && m3Edges(p)) mesh.add(new T.LineSegments(new T.EdgesGeometry(g, p.r || p.bevel ? 40 : 25), this.edgeMat));
       (p.frame === "world" ? this.root : this.obj).add(mesh);
       this.meshes.push(mesh);
     }
@@ -86,15 +139,15 @@ class V3 {
     const [x0, y0, z0] = e.min.map((v) => v * MM), [x1, y1, z1] = e.max.map((v) => v * MM);
     const pts = [], tick = 0.025, L = [];
     const seg = (a, b) => { pts.push(...a, ...b); };
-    const dim = (a, b, t, label) => { seg(a, b); seg(a.map((v, i) => v - t[i]), a.map((v, i) => v + t[i])); seg(b.map((v, i) => v - t[i]), b.map((v, i) => v + t[i]));
-      L.push([new T.Vector3((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2), label]); };
+    const dim = (a, b, t, label, side) => { seg(a, b); seg(a.map((v, i) => v - t[i]), a.map((v, i) => v + t[i])); seg(b.map((v, i) => v - t[i]), b.map((v, i) => v + t[i]));
+      L.push([new T.Vector3((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2), label, side]); };
     dim([x0, y0, z1 + off], [x1, y0, z1 + off], [0, tick, 0], "W " + mmIn(e.max[0] - e.min[0]));
-    dim([x1 + off, y0, z1], [x1 + off, y1, z1], [tick, 0, 0], "H " + mmIn(e.max[1] - e.min[1]));
-    dim([x1 + off, y0, z0], [x1 + off, y0, z1], [0, tick, 0], "D " + mmIn(e.max[2] - e.min[2]));
+    dim([x1 + off, y0, z1], [x1 + off, y1, z1], [tick, 0, 0], "H " + mmIn(e.max[1] - e.min[1]), 1);
+    dim([x1 + off, y0, z0], [x1 + off, y0, z1], [0, tick, 0], "D " + mmIn(e.max[2] - e.min[2]), 1);
     const g = new T.BufferGeometry(); g.setAttribute("position", new T.Float32BufferAttribute(pts, 3));
     this.dims = new T.LineSegments(g, new T.LineBasicMaterial({ color: 0x0b6bcb }));
     this.obj.add(this.dims);
-    this.dimLbls = L.map(([v, text]) => { const el = h("span", { class: "v3lbl" }, text); this.lbls.append(el); return [v, el]; });
+    this.dimLbls = L.map(([v, text, side]) => { const el = h("span", { class: "v3lbl" }, text); this.lbls.append(el); return [v, el, side]; });
   }
   // ---- options: visibility, explode, tilt, dimensions
   apply(o, first) {
@@ -195,13 +248,17 @@ class V3 {
     this.renderer.render(this.scene, this.cam);
     const w = this.wrap.clientWidth, hh = this.wrap.clientHeight, on = this.dims.visible;
     this.obj.updateMatrixWorld(true);
-    for (const [v, el] of this.dimLbls) {
+    // labels sit beside their dimension line, on the side away from the model (screen space), kept inside the viewer
+    const ctr = this.box ? this.box.getCenter(new this.T.Vector3()).project(this.cam) : null;
+    for (const [v, el, side] of this.dimLbls) {
       const p = v.clone().applyMatrix4(this.obj.matrixWorld).project(this.cam);
       const vis = on && p.z < 1 && Math.abs(p.x) < 1.05 && Math.abs(p.y) < 1.05;
       el.style.display = vis ? "" : "none";
       if (!vis) continue;
-      const lw = el.offsetWidth, lh = el.offsetHeight;   // keep the label inside the viewer
-      const x = Math.min(Math.max((p.x + 1) / 2 * w, lw / 2 + 4), w - lw / 2 - 4), y = Math.min(Math.max((1 - p.y) / 2 * hh, lh / 2 + 4), hh - lh / 2 - 4);
+      const lw = el.offsetWidth, lh = el.offsetHeight;
+      let x = (p.x + 1) / 2 * w, y = (1 - p.y) / 2 * hh;
+      if (side && ctr) x += (p.x >= ctr.x ? 1 : -1) * (lw / 2 + 8);
+      x = Math.min(Math.max(x, lw / 2 + 4), w - lw / 2 - 4); y = Math.min(Math.max(y, lh / 2 + 4), hh - lh / 2 - 4);
       el.style.transform = `translate(-50%, -50%) translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
     }
   }
@@ -210,6 +267,7 @@ class V3 {
     if (this.ro) this.ro.disconnect(); else window.removeEventListener("resize", this.onWin);
     this.scene.traverse((x) => { if (x.geometry) x.geometry.dispose(); });
     Object.values(this.mats).concat(Object.values(this.hiMats), [this.edgeMat, this.ground.material, this.dims.material]).forEach((x) => x.dispose());
+    if (this.envTex) this.envTex.dispose();
     this.renderer.dispose(); this.renderer.forceContextLoss();
   }
 }
@@ -217,30 +275,91 @@ class V3 {
 function v3Release() { if (S.v3) { S.v3.dispose(); S.v3 = null; } }
 
 // ------------------------------------------------------------------ 2D fallback (no WebGL): front and left elevations
-function m3Elev(m, view, o) {
-  const M = PK.m3d.materials, items = [];
+// local extents [sx, sy, sz] of a part in mm (unrotated), and its centre for views
+function m3Extent(p) {
+  const ax = (a, b) => (p.axis === "x" ? [a, b, b] : p.axis === "y" ? [b, a, b] : [b, b, a]);
+  switch (p.shape) {
+    case "box": case "grid": return p.shape === "box" ? p.size : p.size.map((v, i) => v + (p.n[i] - 1) * p.pitch[i]);
+    case "cyl": return ax(p.size[1], p.size[0]);
+    case "ring": return ax(p.size[1], p.size[0] + p.size[1]);
+    case "lathe": { const r = Math.max(...p.prof.map((q) => q[0])) * 2, hs = p.prof.map((q) => q[1]); return ax(Math.max(...hs) - Math.min(...hs), r); }
+    case "ext": {
+      const us = p.pts.map((q) => q[0]), vs = p.pts.map((q) => q[1]), du = Math.max(...us) - Math.min(...us), dv = Math.max(...vs) - Math.min(...vs);
+      return p.axis === "z" ? [du, dv, p.depth] : p.axis === "x" ? [p.depth, dv, du] : [du, p.depth, dv];
+    }
+  }
+  return [0, 0, 0];
+}
+function m3Centre(p) {   // ext / lathe parts keep their outline in absolute coordinates on some axes
+  const [x, y, z] = p.at;
+  if (p.shape === "ext") {
+    const us = p.pts.map((q) => q[0]), vs = p.pts.map((q) => q[1]), cu = (Math.max(...us) + Math.min(...us)) / 2, cv = (Math.max(...vs) + Math.min(...vs)) / 2;
+    return p.axis === "z" ? [x + cu, y + cv, z] : p.axis === "x" ? [x, y + cv, z + cu] : [x + cu, y, z + cv];
+  }
+  if (p.shape === "lathe") {
+    const hs = p.prof.map((q) => q[1]), c = (Math.max(...hs) + Math.min(...hs)) / 2;
+    return p.axis === "x" ? [x + c, y, z] : p.axis === "y" ? [x, y + c, z] : [x, y, z + c];
+  }
+  return [x, y, z];
+}
+// flat front / left-side elevation primitives (fallback view and the Flet app use the same rules)
+function m3Prims(m, view, o) {
+  const out = [], front = view === "front", look = front ? "z" : "x";
+  const proj = ([x, y, z]) => (front ? [x, y, z] : [z, y, -x]);
   for (const p of m.parts) {
     if (!m3PartOn(p, o) || p.frame === "world") continue;
-    const [x, y, z] = p.at;
-    let s3, round = false;
-    if (p.shape === "box") s3 = p.size;
-    else { const [dia, len] = p.size, ax = p.axis; s3 = ax === "x" ? [len, dia, dia] : ax === "y" ? [dia, len, dia] : [dia, dia, len];
-      round = (view === "front" && ax === "z") || (view === "left" && ax === "x"); }
-    const [u, w, depth] = view === "front" ? [x, s3[0], z] : [z, s3[2], -x];
-    items.push({ u, y, w, ht: s3[1], depth, round, mat: M[p.mat], clear: p.grp === "Clearances", p });
+    const clear = p.grp === "Clearances";
+    if (p.shape === "tube") {
+      const pts = p.path.map(proj);
+      out.push({ k: "line", pts: pts.map((q) => [q[0], q[1]]), w: p.dia, depth: Math.max(...pts.map((q) => q[2])), p, clear });
+      continue;
+    }
+    const [cu, cy, cd] = proj(m3Centre(p)), e = m3Extent(p), [ew, eh] = front ? [e[0], e[1]] : [e[2], e[1]];
+    if (p.shape === "ext" && p.axis === look) {
+      const pts = p.pts.map(([u, v]) => (front ? [p.at[0] + u, p.at[1] + v] : [p.at[2] + u, p.at[1] + v]));
+      out.push({ k: "poly", pts, holes: (p.holes || []).map((hl) => hl.map(([u, v]) => (front ? [p.at[0] + u, p.at[1] + v] : [p.at[2] + u, p.at[1] + v]))), depth: cd, p, clear });
+    } else if ((p.shape === "cyl" || p.shape === "lathe" || p.shape === "ring") && p.axis === look) {
+      out.push({ k: p.shape === "ring" ? "ring" : "ellipse", u: cu, y: cy, w: ew, h: eh, sw: p.shape === "ring" ? p.size[1] : 0, depth: cd, p, clear });
+    } else if (p.shape === "grid") {
+      const [nx, ny, nz] = p.n, [px, py, pz] = p.pitch, [sw, sh] = front ? [p.size[0], p.size[1]] : [p.size[2], p.size[1]];
+      const [nu, pu] = front ? [nx, px] : [nz, pz];
+      for (let a = 0; a < nu; a++) for (let b = 0; b < ny; b++)
+        out.push({ k: "rect", u: cu + (a - (nu - 1) / 2) * pu * (front ? 1 : 1), y: cy + (b - (ny - 1) / 2) * py, w: sw, h: sh, depth: cd, p, clear });
+    } else out.push({ k: "rect", u: cu, y: cy, w: ew, h: eh, depth: cd, p, clear });
   }
-  items.sort((a, b) => (b.clear - a.clear) || (a.depth - b.depth));   // clearance zones underneath, then far to near
-  const u0 = Math.min(...items.map((it) => it.u - it.w / 2)), u1 = Math.max(...items.map((it) => it.u + it.w / 2));
-  const y0 = Math.min(...items.map((it) => it.y - it.ht / 2)), y1 = Math.max(...items.map((it) => it.y + it.ht / 2)), pad = 40;
+  out.sort((a, b) => (b.clear - a.clear) || (a.depth - b.depth));   // clearance zones underneath, then far to near
+  return out;
+}
+function m3Elev(m, view, o) {
+  const M = PK.m3d.materials, items = m3Prims(m, view, o);
+  const xs = [], ys = [];
+  for (const it of items) {
+    if (it.pts) { it.pts.forEach((q) => { xs.push(q[0]); ys.push(q[1]); }); }
+    else { xs.push(it.u - it.w / 2, it.u + it.w / 2); ys.push(it.y - it.h / 2, it.y + it.h / 2); }
+  }
+  const u0 = Math.min(...xs), u1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), pad = 40;
   const ns = "http://www.w3.org/2000/svg", svg = document.createElementNS(ns, "svg");
   svg.setAttribute("viewBox", `${u0 - pad} ${-(y1 + pad)} ${u1 - u0 + 2 * pad} ${y1 - y0 + 2 * pad}`); svg.setAttribute("class", "v3svg");
   svg.setAttribute("role", "img"); svg.setAttribute("aria-label", `${view === "front" ? "Front" : "Left side"} elevation of ${m.title}`);
+  const d2 = (pts) => pts.map((q, i) => `${i ? "L" : "M"}${q[0].toFixed(1)} ${(-q[1]).toFixed(1)}`).join("") + "Z";
   for (const it of items) {
-    const el = document.createElementNS(ns, it.round ? "ellipse" : "rect");
-    if (it.round) { el.setAttribute("cx", it.u); el.setAttribute("cy", -it.y); el.setAttribute("rx", it.w / 2); el.setAttribute("ry", it.ht / 2); }
-    else { el.setAttribute("x", it.u - it.w / 2); el.setAttribute("y", -(it.y + it.ht / 2)); el.setAttribute("width", it.w); el.setAttribute("height", it.ht); }
-    el.setAttribute("fill", it.mat[0]); el.setAttribute("fill-opacity", it.mat[3]);
-    el.setAttribute("stroke", it.clear ? it.mat[0] : "#1b232b"); el.setAttribute("stroke-width", "1.2"); el.setAttribute("stroke-opacity", it.clear ? ".6" : ".55");
+    const mat = M[it.p.mat]; let el;
+    if (it.k === "line") {
+      el = document.createElementNS(ns, "polyline"); el.setAttribute("points", it.pts.map((q) => `${q[0]},${-q[1]}`).join(" "));
+      el.setAttribute("fill", "none"); el.setAttribute("stroke", mat[0]); el.setAttribute("stroke-width", it.w); el.setAttribute("stroke-linecap", "round"); el.setAttribute("stroke-linejoin", "round");
+    } else if (it.k === "poly") {
+      el = document.createElementNS(ns, "path"); el.setAttribute("d", d2(it.pts) + it.holes.map(d2).join("")); el.setAttribute("fill-rule", "evenodd");
+    } else if (it.k === "ellipse" || it.k === "ring") {
+      el = document.createElementNS(ns, "ellipse"); el.setAttribute("cx", it.u); el.setAttribute("cy", -it.y);
+      el.setAttribute("rx", (it.w - it.sw) / 2); el.setAttribute("ry", (it.h - it.sw) / 2);
+    } else {
+      el = document.createElementNS(ns, "rect"); el.setAttribute("x", it.u - it.w / 2); el.setAttribute("y", -(it.y + it.h / 2)); el.setAttribute("width", it.w); el.setAttribute("height", it.h);
+    }
+    if (it.k === "ring") { el.setAttribute("fill", "none"); el.setAttribute("stroke", mat[0]); el.setAttribute("stroke-width", it.sw); }
+    else if (it.k !== "line") {
+      el.setAttribute("fill", mat[0]); el.setAttribute("fill-opacity", mat[3]);
+      el.setAttribute("stroke", it.clear ? mat[0] : "#1b232b"); el.setAttribute("stroke-width", it.w > 25 || it.pts ? "1.2" : "0.5"); el.setAttribute("stroke-opacity", it.clear ? ".6" : ".5");
+    }
     const t = document.createElementNS(ns, "title"); t.textContent = it.p.name; el.append(t);
     svg.append(el);
   }

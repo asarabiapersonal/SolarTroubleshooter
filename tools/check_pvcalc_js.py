@@ -128,7 +128,31 @@ def main():
         print("UNITS MISMATCH", x)
     n = sum(1 for _ in json.dumps(pack, ensure_ascii=False).split("°C")) - 1 + len(extra)
     print(f"°C -> °F text: {n} temperatures compared, {'identical' if not d else f'{len(d)} differ'}")
-    sys.exit(1 if bad or d else 0)
+
+    # 3D flat views: web/src/model3d.js m3Prims vs src/cps/model3d_view.py elevation_items (fallback + Flet app)
+    from cps.model3d_view import elevation_items
+    combos = []
+    for m in pack.get("models3d", {}).get("models", []):
+        for o in ({"dims": True, **{x["id"]: x["default"] for x in m["options"]}}, {"dims": True, **{x["id"]: True for x in m["options"]}},
+                  {"dims": True, **{x["id"]: False for x in m["options"]}}):
+            for v in ("front", "left"):
+                combos.append((m, v, o))
+    js_src = ((ROOT / "web" / "src" / "model3d.js").read_text(encoding="utf-8") +
+              "\nconst C = JSON.parse(require('fs').readFileSync(process.argv[2], 'utf8'));"
+              "process.stdout.write(JSON.stringify(C.map(([m, v, o]) => m3Prims(m, v, o).map((it) => [it.k, it.p.name, it.u ?? 0, it.y ?? 0, it.w ?? 0, it.h ?? 0,"
+              " it.pts || null]))));")
+    with tempfile.TemporaryDirectory() as td:
+        (Path(td) / "in.json").write_text(json.dumps(combos), encoding="utf-8")
+        (Path(td) / "m3.js").write_text(js_src, encoding="utf-8")
+        js_m3 = json.loads(subprocess.run(["node", str(Path(td) / "m3.js"), str(Path(td) / "in.json")],
+                                          capture_output=True, text=True, check=True).stdout)
+    py_m3 = [[[i["k"], i["name"], i.get("u", 0), i.get("y", 0), i.get("w", 0), i.get("h", 0), [list(q) for q in i["pts"]] if "pts" in i else None]
+              for i in elevation_items(m, v, o)] for m, v, o in combos]
+    d3 = diff(py_m3, js_m3)
+    for x in d3[:8]:
+        print("3D VIEW MISMATCH", x)
+    print(f"3D flat views: {len(combos)} views, {sum(len(v) for v in py_m3)} shapes compared, {'identical' if not d3 else f'{len(d3)} differ'}")
+    sys.exit(1 if bad or d or d3 else 0)
 
 
 if __name__ == "__main__":

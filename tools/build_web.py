@@ -34,7 +34,7 @@ sys.path.insert(0, str(ROOT / "src"))
 from cps.pv_presets import CONNECTIONS, INVERTERS, MODULES  # noqa: E402
 
 SITE_URL = "https://asarabiapersonal.github.io/SolarTroubleshooter/"   # GitHub Pages address of docs/
-JS_ORDER = ["core.js", "ui.js", "screens.js", "detail.js", "leds.js", "pvcalc.js", "strings.js", "main.js"]
+JS_ORDER = ["core.js", "ui.js", "screens.js", "detail.js", "leds.js", "pvcalc.js", "strings.js", "model3d.js", "main.js"]
 TITLE = "Inverter Troubleshooter"
 
 
@@ -88,7 +88,11 @@ def page(pwa: bool, pack: dict, mem_route: bool = False, site_url: str = SITE_UR
                f"const BG={js_json(bg)};\nconst USE_SW={'true' if pwa else 'false'};\n"
                f"const MEM_ROUTE={'true' if mem_route else 'false'};\n"
                f"const SITE_URL={js_json(site_url)};\nconst DEFAULT_UPDATE_URL={js_json(site_url + 'pack.json' if site_url else '')};\n")
-    js = head_js + "\n".join((SRC / f).read_text(encoding="utf-8") for f in JS_ORDER)
+    # three.js runs only when a 3D view opens: the bundle sits inside a function that model3d.js calls once
+    three = (SRC / "vendor" / "three3d.js").read_text(encoding="utf-8")
+    three_lic = (SRC / "vendor" / "THREE-LICENSE.txt").read_text(encoding="utf-8").replace("*/", "* /")
+    loader = f"/* three.js r187 - bundled by tools/build_three.py\n{three_lic}*/\nfunction __loadT3() {{\n{three}\nreturn T3;\n}}\n"
+    js = head_js + loader + "\n".join((SRC / f).read_text(encoding="utf-8") for f in JS_ORDER)
     assert "</script" not in js.lower(), "a JS source contains </script>"
     favicon = "data:image/png;base64," + base64.b64encode(png_bytes(64)).decode()
     pwa_head = ("<link rel=\"manifest\" href=\"manifest.webmanifest\">\n"
@@ -104,7 +108,7 @@ def page(pwa: bool, pack: dict, mem_route: bool = False, site_url: str = SITE_UR
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#EEF2F7">
-<meta name="description" content="Offline troubleshooting guide for CPS, SolarEdge and Solectria inverters and Tigo / APsmart rapid shutdown. Data v{pack['version']}.">
+<meta name="description" content="Offline troubleshooting guide for CPS, SolarEdge and Solectria inverters, Tigo / APsmart rapid shutdown and AlsoEnergy monitoring, with 3D models. Data v{pack['version']}.">
 <title>{TITLE}</title>
 <link rel="icon" type="image/png" href="{favicon}">
 {pwa_head}<style>
@@ -157,8 +161,14 @@ READ_ME = """INVERTER TROUBLESHOOTER - BROWSER VERSION (data pack v{ver})
    Settings -> Check for update pulls the newest data pack from {site}pack.json
    (or any other https pack.json you enter). The bundled pack stays as the fallback.
 
+4) 3D MODELS
+   The 3D tab needs WebGL (any current browser). Where it isn't available the app shows flat front and side views.
+   The models are simple shapes built from the manuals' dimension drawings - check the manual before you rely on a
+   number for an installation.
+
 Settings and any downloaded pack are stored in that browser only. Steps are condensed from the manufacturer
 documents listed in Settings > Source documents - always follow the current manual, site rules and NFPA 70E.
+3D viewer: three.js (MIT licence, see THREE-LICENSE.txt). Icons: Material Icons (Apache 2.0, see ICONS-LICENSE.txt).
 """
 
 
@@ -202,6 +212,7 @@ def main():
     (pw / ".nojekyll").write_text("")
     (DIST / "READ-ME.txt").write_text(READ_ME.format(ver=ver, site=site_url or "your hosted copy"), encoding="utf-8")
     shutil.copy(SRC / "ICONS-LICENSE.txt", DIST / "ICONS-LICENSE.txt")
+    shutil.copy(SRC / "vendor" / "THREE-LICENSE.txt", DIST / "THREE-LICENSE.txt")
 
     zpath = DIST / "Inverter-Troubleshooter-web.zip"
     with zipfile.ZipFile(zpath, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
@@ -221,7 +232,7 @@ def main():
         site_dir.mkdir(parents=True, exist_ok=True)
         for f in pw.iterdir():
             shutil.copy(f, site_dir / f.name)
-        for n in ("Inverter-Troubleshooter.html", "Inverter-Troubleshooter-web.zip", "READ-ME.txt", "ICONS-LICENSE.txt"):
+        for n in ("Inverter-Troubleshooter.html", "Inverter-Troubleshooter-web.zip", "READ-ME.txt", "ICONS-LICENSE.txt", "THREE-LICENSE.txt"):
             shutil.copy(DIST / n, site_dir / n)
         shutil.copy(ROOT / "src" / "data" / "pack.json", site_dir / "pack.json")
         print(f"site: {site_dir} ({len(list(site_dir.iterdir()))} files) for {site_url}")

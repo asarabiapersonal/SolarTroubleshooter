@@ -14,7 +14,7 @@ Rules for content in this file
 import json
 from pathlib import Path
 
-PACK_VERSION = "2026.11.27-3"
+PACK_VERSION = "2026.11.29-1"
 
 DOCS = {
     "sca": {"title": "SCA36/50/60KTL-DO/US-480 Installation & Operation Manual", "short": "SCA36-60 manual",
@@ -960,7 +960,8 @@ DOCS.update({
                "short": "SE Synergy NA guide", "rev": "v1.8 (Mar 2025)", "brand": "se", "pdf_offset": 0,
                "url": KC + "se-commercial-3ph-inverter-synergy-installation-guide-nam.pdf"},
     "se_iso": {"title": "SolarEdge Isolation Fault Troubleshooting - Application Note",
-               "short": "SE isolation app note", "rev": "v1.8 (Feb 2024)", "brand": "se", "pdf_offset": 0,
+               "short": "SE isolation app note", "rev": "v1.10 (Oct 2024)", "brand": "se", "pdf_offset": 0,
+               "file": "application_note_isolation_fault_troubleshooting.pdf",
                "url": KC + "application_note_isolation_fault_troubleshooting.pdf"},
     "se_rsd": {"title": "Rapid Shutdown Error Troubleshooting Guide (NAM)", "short": "SE RSD guide",
                "rev": "v2.0 (Nov 2023)", "brand": "se", "pdf_offset": 0,
@@ -1061,13 +1062,14 @@ F("se-iso", SE_ALL, "18x86 / 8x58", "protection", "Isolation fault (PV array lea
   definition="Checked every time the inverter enters operation. Trips when total isolation resistance is below 600 kΩ (single phase) or 1 MΩ (three phase).",
   causes=["Damaged conductor or connector insulation", "Moisture in connectors / junction boxes (often mornings)",
           "Faulty module or power optimizer"],
-  steps=["Check 'Last Isolation Value' in the monitoring platform. Within 10% of the limit or below: troubleshoot on site; well above: wait for the fault to come back.",
-         "Read RIso and the fault position % in SetApp: Commissioning > Maintenance > Diagnostics > Isolation Status (0% = DC+, 100% = DC-).",
+  steps=["Check 'Last Isolation Value' in the monitoring platform (Layout → right-click the inverter → Choose operations > Reset, then Info → General). Within 10% of the limit or below: troubleshoot on site; 10% or more above: wait for the fault to come back.",
+         "Confirm the code: SetApp Status shows 18x86 (1Φ) / 8x58 (3Φ); the LCD shows 2x19 (1Φ) / 8x58 (3Φ).",
          "Connect strings one at a time to find the leaking string.",
-         "Inside the string: optimizers × % ≈ position from DC+. Bypass the suspect optimizer with an MC4 extension and restart.",
-         "If not found within ±1 position (1Φ) / ±2 (3Φ), use an insulation tester (see guide).",
+         "Read RIso and the fault position %: SetApp Commissioning > Maintenance > Diagnostics > Isolation Status, or on the LCD (hold the light button, release within 5 s, Maintenance > Diagnostics > Isolation Status). 0% = DC+, 100% = DC-.",
+         "Inside the string: optimizers × % ≈ position from DC+. Check connectors and wires there, then bypass the suspect optimizer with an MC4 extension and restart.",
+         "If not found within ±1 position (1Φ) / ±2 (3Φ), the string may have several faults - use an insulation tester (see guide).",
          "Replace the faulty module/optimizer, then pair again."],
-  src=W("se_iso", "Isolation fault app note"),
+  src=S("se_iso", "Identify / Troubleshoot an isolation fault", 2),
   quick=["Check Last Isolation Value", "Isolation Status: RIso + %", "One string at a time", "Bypass suspect optimizer", "Replace, then re-pair"],
   why="Same physics as the CPS IsolationErr: the inverter measures DC+ and DC- to ground before connecting. SolarEdge adds a position estimate (%) so you can walk straight to the bad module.",
   cautions=[SE_OFF, "A ground fault can put hazardous voltage on normally grounded metal."],
@@ -1221,30 +1223,54 @@ FLOW("se-off", "SolarEdge safe shutdown", SE_ALL,
      }, icon="shield", category="safety")
 
 FLOW("se-iso", "SolarEdge isolation fault", SE_ALL,
-     "18x86 / 8x58 - find the leaking string, then the module or optimizer.", W("se_iso", "Troubleshooting procedure"), "i1", {
-         "i1": ask("Monitoring platform → inverter Info → 'Last Isolation Value'. How close is it to the limit?",
+     "18x86 / 8x58 (LCD 2x19 / 8x58) - find the leaking string, then the module or optimizer.",
+     S("se_iso", "Troubleshoot an isolation fault", 3), "i1", {
+         "i1": ask("Monitoring platform → Layout → right-click the inverter → Choose operations > Reset, then Info → General → 'Last Isolation Value'. How close is it to the limit?",
                    [("Within 10% of the limit, or below", "i2"), ("10% or more above the limit", "wait")],
-                   expect="Limit: 600 kΩ (single phase) · 1 MΩ (three phase)"),
-         "wait": end("Wait for the fault to recur and troubleshoot while it is active.", "wait",
-                     detail="Moisture-related faults often appear in the morning and clear later. Troubleshoot as soon as the error shows."),
-         "i2": do("Switch P/1/0 to 0, keep the Safety Switch ON, wait for safe DC, then disconnect all strings.", "i3"),
+                   expect="Limit: 600 kΩ (single phase) · 1 MΩ (three phase)", page=2),
+         "wait": end("Wait for the fault to recur and troubleshoot while it is active.", "wait", page=2,
+                     detail="Faults caused by morning moisture often clear and come back. Troubleshoot as soon as the error shows."),
+         "i2": do("Switch P/1/0 to 0 (keep a Safety Switch / DC isolator ON), wait for safe DC, then disconnect all strings.", "i3", page=3),
          "i3": do("Connect ONE string, switch to 1 (ON) and check VDC rises to nominal. Note whether the error returns.", "i4",
-                  expect="Nominal VDC: 350 V (1Φ) · 400 V (3Φ 208 V) · 850 V (3Φ 480 V)",
-                  detail="Repeat one string at a time. If more than one string is faulty, handle each separately."),
-         "i4": ask("Did you identify the leaking string?", [("Yes", "i5"), ("No / several strings", "tester")]),
-         "i5": do("SetApp: Commissioning > Maintenance > Diagnostics > Isolation Status. Read RIso and the fault position %.", "i6",
-                  expect="0% = at DC+ · 100% = at DC- · position ≈ optimizers × %",
-                  detail="Example: 15 optimizers × 55% ≈ module #8 counted from DC+. Accuracy ±1 position (1Φ) / ±2 (3Φ). Needs recent DSP firmware."),
-         "i6": do("Inspect connectors and wires around the suspect position. Then bypass the suspect optimizer with an MC4 extension and restart.", "i7"),
-         "i7": ask("Does the fault clear with the suspect bypassed?", [("Yes", "i8"), ("No", "i6b")]),
-         "i6b": ask("Test the neighbouring positions one at a time. Found it?", [("Yes", "i8"), ("No", "tester")]),
-         "i8": do("Separate module vs optimizer: disconnect the module, reconnect the optimizer alone and restart.", "i9"),
-         "i9": ask("Result?", [("Fault cleared - module is bad", "mod"), ("Fault returned - optimizer is bad", "opt")]),
-         "mod": end("Replace the module, then pair again.", "replace"),
-         "opt": end("Replace the optimizer, then pair again.", "replace"),
-         "tester": end("Use an insulation tester (inverter OFF, cables disconnected).", "fix",
-                       detail="500 V test unless noted. Homerun cable < 200 MΩ = faulty. String (limit 50 V / 500 mA) below 600 kΩ (1Φ) / 1 MΩ (3Φ) = leakage. "
-                              "Single optimizer (limit 1 V / 500 mA) < 200 MΩ = optimizer or module suspect. Module alone > 40 MΩ is acceptable (typ. 80 MΩ)."),
+                  expect="Nominal VDC (NA): 350 V (1Φ) · 400 V (3Φ 208 V) · 850 V (3Φ 277/480 V)", page=4,
+                  detail="Repeat one string at a time. If more than one string is faulty, check each separately."),
+         "i4": ask("Did you identify the leaking string?", [("Yes - only that string connected", "i5"), ("No / several strings", "t1")], page=4),
+         "i5": do("Read RIso and the fault position %: SetApp Commissioning > Maintenance > Diagnostics > Isolation Status. "
+                  "On an LCD unit: hold the LCD light button, release within 5 s, then Maintenance > Diagnostics > Isolation Status.", "i6",
+                  expect="0% = at DC+ · 100% = at DC- · position ≈ optimizers × %", page=4,
+                  detail="Example: 15 optimizers × 55% = 8.25 → near module #8 counted from DC+. "
+                         "The LCD method needs DSP1 firmware 1.210.693+ (1Φ) or 1.13.181+ (3Φ) - check the ID screen; upgrade by microSD if older."),
+         "i6": ask("Any damaged connectors or DC wires between the suspect optimizer, its module and its neighbours?",
+                   [("Yes - replaced them, fault gone", "fixed"), ("No, or the fault persists", "i7")], page=5),
+         "i7": do("Disconnect the suspect optimizer, bridge the gap with an MC4 extension (male one end, female the other) and restart / pair.", "i8", page=5),
+         "i8": ask("Does the fault clear with the suspect bypassed?", [("Yes", "m1"), ("No", "i9")], page=5),
+         "i9": ask("Reconnect it and test the positions before and after it, one at a time. Found it?",
+                   [("Yes", "m1"), ("No - not within ±1 (1Φ) / ±2 (3Φ)", "t1")], page=5,
+                   detail="Not found inside the tolerance → the string may have more than one isolation fault."),
+         "m1": do("Module or optimizer? Disconnect the module from the optimizer, turn the inverter OFF, connect the optimizer alone into the string, turn ON (pair if VDC isn't nominal).", "m2", page=6),
+         "m2": ask("Result?", [("Fault cleared - module is bad", "mod"), ("Fault returned - optimizer is bad", "opt")], page=6),
+         "mod": end("Repair or replace the module, then pair again.", "replace", page=6),
+         "opt": end("Replace the optimizer, then pair again.", "replace", page=6),
+         "fixed": end("Recheck the isolation status by turning the inverter ON. Fault gone → done.", "ok", page=5),
+         "t1": do("Insulation tester: P/1/0 to 0 and wait for DC < 50 V (or 5 minutes), then disconnect every string DC cable at the inverter / Safety Switch.", "t2", page=7,
+                  warn="If you can't see the panel or it shows a malfunction, wait at least 5 minutes for the input capacitors to discharge."),
+         "t2": ask("Test each homerun (extension) cable, both ends disconnected: + probe on the conductor, - probe on ground. Reading?",
+                   [("Below 200 MΩ", "hr"), ("200 MΩ or more", "t3")], expect="Pass ≥ 200 MΩ", page=7),
+         "hr": end("Replace the faulty homerun cable.", "replace", page=7),
+         "t3": ask("Test the string: confirm ≤ 50 V and ≤ 500 mA, put both connectors of the first or last optimizer on a branch cable, + probe on the branch cable, - probe on ground, 500 V test. Reading?",
+                   [("Below the limit", "t4"), ("At or above the limit", "t_ok")],
+                   expect="Limit: 600 kΩ (1Φ) · 1 MΩ (3Φ) · 1000 V test only with S-Series optimizers", page=7),
+         "t_ok": end("This string isn't the leak. Repeat the string test on the other strings.", "fix", page=8),
+         "t4": ask("Test each optimizer still on its module: disconnect it from the string, confirm ≤ 1 V and ≤ 500 mA, both output connectors on the branch cable, 500 V test. Reading?",
+                   [("200 MΩ or more - this pair is good, test the next", "t4"), ("Below 200 MΩ", "t5")],
+                   warn="Never connect the tester to just one optimizer connector or one DC cable - it can permanently damage the optimizer.",
+                   expect="Pass ≥ 200 MΩ", page=8),
+         "t5": ask("Separate them: disconnect the module, test the optimizer alone (both outputs on the branch cable, - probe on the optimizer frame), 500 V. Reading?",
+                   [("200 MΩ or more → module likely faulty", "t6"), ("Below 200 MΩ → optimizer faulty", "t7")], page=9),
+         "t6": end("Test the module per IEC 61215: shorted outputs to the tester's +, exposed metal to -. The note calls a typical 2 m² module faulty below 80 MΩ. Check the module maker's test requirements first.", "replace", page=9,
+                   detail="Where two modules share one optimizer (commercial), test each module separately with their jumper removed. Pair again after any replacement. "
+                          "Background (not from the note): IEC 61215 sets resistance × area ≥ 40 MΩ·m², which is about 20 MΩ for a 2 m² module - the note's 80 MΩ is stricter, so confirm a 20-80 MΩ reading with the module maker before condemning it."),
+         "t7": end("Replace the optimizer, then test the module too in case both are faulty. Pair again afterwards.", "replace", page=9),
      }, icon="ground")
 
 FLOW("se-opt", "SolarEdge optimizer & string check", SE_ALL,
@@ -1605,6 +1631,12 @@ SE_LEDS = {
 # ---------------------------------------------------------------- Solectria + Tigo + APsmart (separate authoring file)
 exec((Path(__file__).resolve().parent / "_brands_sol_rsd.py").read_text(encoding="utf-8"))
 
+# ---------------------------------------------------------------- new manuals: CPS 25 kW, accessories, SolarEdge notes, AlsoEnergy / Stem
+exec((Path(__file__).resolve().parent / "_new_nov28.py").read_text(encoding="utf-8"))
+
+# ---------------------------------------------------------------- 3D models (box / cylinder parts from manual dimensions)
+exec((Path(__file__).resolve().parent / "_models3d.py").read_text(encoding="utf-8"))
+
 # ---------------------------------------------------------------- LED decoder
 LEDS = {
     "src": {"sca": S("sca", "4.1 Description of LCD Panel", 65, "Table 4-1"),
@@ -1627,10 +1659,12 @@ LEDS = {
 LEDS["se"] = SE_LEDS
 LEDS["panels"] = PANELS
 pack = {"schema": 1, "version": PACK_VERSION, "docs": DOCS, "models": MODELS,
-        "faults": FAULTS, "flows": FLOWS, "leds": LEDS, "articles": ARTICLES}
+        "faults": FAULTS, "flows": FLOWS, "leds": LEDS, "articles": ARTICLES, "models3d": MODELS3D}
 
 # --- integrity checks
-BRAND_IDS = ("cps", "se", "sol", "tigo", "aps")
+BRAND_IDS = ("cps", "se", "sol", "tigo", "aps", "ae")
+FAULT_TYPES = ("warning", "alarm", "protection", "fault", "led", "gateway")
+LED_COLORS = ("green", "red", "blue", "yellow")
 model_ids = {m["id"] for m in MODELS}
 for d in DOCS.values():
     assert d.get("brand", "cps") in BRAND_IDS, d["title"]
@@ -1640,6 +1674,10 @@ for pn in LEDS["panels"]:
     assert set(pn["models"]) <= model_ids and pn["src"]["doc"] in DOCS, pn["id"]
     assert set(pn["default"]) == {l["id"] for l in pn["leds"]}, pn["id"]
     assert pn["rules"][-1]["when"] == {}, pn["id"]  # a catch-all rule must close every panel
+    for l in pn["leds"]:
+        assert l["color"] in LED_COLORS, (pn["id"], l["id"])
+        cm = l.get("colors", {})  # bi-colour LED: state -> colour, shown solid
+        assert set(cm) <= set(l["states"]) and set(cm.values()) <= set(LED_COLORS), (pn["id"], l["id"])
     for r in pn["rules"]:
         for k, v in r["when"].items():
             led = next(l for l in pn["leds"] if l["id"] == k)
@@ -1648,6 +1686,7 @@ for m in MODELS:
     assert m["doc"] in DOCS and m.get("brand") in BRAND_IDS, m["id"]
 for f in FAULTS:
     assert set(f["models"]) <= model_ids and f["src"]["doc"] in DOCS, f["id"]
+    assert f["type"] in FAULT_TYPES, (f["id"], f["type"])
 for fl in FLOWS:
     assert set(fl["models"]) <= model_ids and fl["src"]["doc"] in DOCS, fl["id"]
     for n in fl["nodes"].values():

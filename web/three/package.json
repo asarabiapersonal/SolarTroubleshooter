@@ -1,0 +1,10 @@
+{
+  "name": "inverter-troubleshooter-three",
+  "private": true,
+  "description": "Pins the three.js version bundled into the 3D viewer (tools/build_three.py).",
+  "license": "MIT",
+  "devDependencies": {
+    "esbuild": "0.25.12",
+    "three": "0.187.0"
+  }
+}

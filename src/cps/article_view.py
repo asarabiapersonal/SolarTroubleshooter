@@ -76,7 +76,7 @@ def build(app, aid, route):
 
     return ft.View(
         route=route, bgcolor=p.bg, padding=0,
-        appbar=ft.AppBar(title=T("Comms reference", size=17, color=p.ink, weight=ft.FontWeight.W_600),
+        appbar=ft.AppBar(title=T("Reference", size=17, color=p.ink, weight=ft.FontWeight.W_600),
                          bgcolor=p.chrome_hi, color=p.ink, elevation_on_scroll=0),
         controls=[ft.ListView(blocks, spacing=14, expand=True,
                               padding=ft.Padding.only(left=side, right=side, top=16, bottom=32))])

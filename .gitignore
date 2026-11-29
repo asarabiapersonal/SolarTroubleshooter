@@ -5,3 +5,4 @@ web/dist/
 web/tests/_upd/
 build/
 *.tmp
+node_modules/

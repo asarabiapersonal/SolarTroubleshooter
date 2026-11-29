@@ -71,26 +71,34 @@ function applyQuery(q) {
   if ("q" in q) S.query = q.q;
   if (q.type && (q.type === "all" || TYPE_LABEL[q.type])) S.type = q.type;
   if (q.leds) for (const kv of q.leds.split(",")) { const [k, v] = kv.split(":"); if (k in S.led) S.led[k] = v; else if (k in S.gw) S.gw[k] = v; }
+  if (q.panel) {   // panel=<panel id>:<led>:<state>[,...] - rule-based LED panels (deep links / tests)
+    for (const kv of q.panel.split(",")) {
+      const [pid, k, v] = kv.split(":"), pn = (PK.leds.panels || []).find((x) => x.id === pid);
+      if (pn) { const st = S.panel[pid] || (S.panel[pid] = Object.assign({}, pn.default)); if (k in st) st[k] = v; }
+    }
+  }
   if (settings.tab === "strings") stringsQuery(q);
 }
 
 // ------------------------------------------------------------------ render
-const TAB_BUILD = { lookup: () => lookupTab(), guides: () => guidesTab(), leds: () => ledsTab(), strings: () => stringsTab(), ref: () => refTab(), settings: () => settingsTab() };
+const TAB_BUILD = { lookup: () => lookupTab(), guides: () => guidesTab(), leds: () => ledsTab(), models3d: () => models3dTab(), strings: () => stringsTab(), ref: () => refTab(), settings: () => settingsTab() };
 function render() {
   const y = window.scrollY;
   const { parts, q, raw } = parseRoute();
   if (raw !== S.qRoute) { S.qRoute = raw; applyQuery(q); }
   applyTheme();
-  let detail = null;
+  let detail = null, m3d = false;
   for (let i = 0; i + 1 < parts.length; i += 2) {
     const [kind, id] = [parts[i], decodeURIComponent(parts[i + 1])];
     if (kind === "fault" && PK.faults[id]) detail = () => faultView(id);
     else if (kind === "article" && PK.articles[id]) detail = () => articleView(id);
+    else if (kind === "m3d" && PK.m3dById[id]) { detail = () => model3dView(id); m3d = true; }
     else if (kind === "flow" && PK.flows[id]) {
       if (q.p !== undefined && i + 2 >= parts.length && S.qApplied !== raw) { S.flowPaths[id] = q.p.split(".").filter(Boolean); S.qApplied = raw; }
       detail = () => flowView(id);
     }
   }
+  if (!m3d) v3Release();   // free the WebGL context when leaving a 3D view
   let kids;
   try {
     if (detail) kids = detail();

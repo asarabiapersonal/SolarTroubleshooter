@@ -1,4 +1,4 @@
-INVERTER TROUBLESHOOTER - BROWSER VERSION (data pack v2026.11.27-3)
+INVERTER TROUBLESHOOTER - BROWSER VERSION (data pack v2026.11.29-1)
 =================================================================
 
 1) ANY PC, ANDROID PHONE / TABLET, CHROMEBOOK
@@ -16,5 +16,11 @@ INVERTER TROUBLESHOOTER - BROWSER VERSION (data pack v2026.11.27-3)
    Settings -> Check for update pulls the newest data pack from https://asarabiapersonal.github.io/SolarTroubleshooter/pack.json
    (or any other https pack.json you enter). The bundled pack stays as the fallback.
 
+4) 3D MODELS
+   The 3D tab needs WebGL (any current browser). Where it isn't available the app shows flat front and side views.
+   The models are simple shapes built from the manuals' dimension drawings - check the manual before you rely on a
+   number for an installation.
+
 Settings and any downloaded pack are stored in that browser only. Steps are condensed from the manufacturer
 documents listed in Settings > Source documents - always follow the current manual, site rules and NFPA 70E.
+3D viewer: three.js (MIT licence, see THREE-LICENSE.txt). Icons: Material Icons (Apache 2.0, see ICONS-LICENSE.txt).

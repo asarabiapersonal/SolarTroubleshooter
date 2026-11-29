@@ -6,7 +6,7 @@ from urllib.parse import parse_qs, urlparse
 
 import flet as ft
 
-from . import screens, fault_view, flow_view, leds_view, article_view, strings_view
+from . import screens, fault_view, flow_view, leds_view, article_view, strings_view, model3d_view
 from .data import Pack, load_pack
 from .store import Settings
 from .theme import DARK, LIGHT, material_theme
@@ -16,6 +16,7 @@ TABS = [
     ("lookup", "Lookup", ft.Icons.SEARCH, ft.Icons.MANAGE_SEARCH),
     ("guides", "Guides", ft.Icons.ROUTE_OUTLINED, ft.Icons.ROUTE),
     ("leds", "LEDs", ft.Icons.LIGHTBULB_OUTLINE, ft.Icons.LIGHTBULB),
+    ("models3d", "3D", ft.Icons.VIEW_IN_AR_OUTLINED, ft.Icons.VIEW_IN_AR),
     ("strings", "Strings", ft.Icons.SOLAR_POWER_OUTLINED, ft.Icons.SOLAR_POWER),
     ("ref", "Reference", ft.Icons.MENU_BOOK_OUTLINED, ft.Icons.MENU_BOOK),
     ("settings", "Settings", ft.Icons.SETTINGS_OUTLINED, ft.Icons.SETTINGS),
@@ -196,6 +197,8 @@ class App:
                 views.append(fault_view.build(self, ident, route))
             elif kind == "article" and ident in self.pack.articles:
                 views.append(article_view.build(self, ident, route))
+            elif kind == "m3d" and any(m["id"] == ident for m in model3d_view.models(self)):
+                views.append(model3d_view.build(self, ident, route))
             elif kind == "flow" and ident in self.pack.flows:
                 if "p" in q and i + 2 >= len(parts):
                     self.flow_paths[ident] = [x for x in q["p"][0].split(".") if x]
@@ -231,6 +234,7 @@ class App:
             "lookup": screens.lookup,
             "guides": screens.guides,
             "leds": leds_view.build,
+            "models3d": model3d_view.tab,
             "ref": screens.reference,
             "strings": strings_view.build,
             "settings": screens.settings_tab,
@@ -286,7 +290,7 @@ class App:
 
     def model_chips(self):
         """Manufacturer filter: All · inverter makers · | RSD · rapid-shutdown makers."""
-        from .screens import BRANDS, INVERTER_BRANDS, RSD_BRANDS  # local import avoids a cycle
+        from .screens import BRANDS, INVERTER_BRANDS, MON_BRANDS, RSD_BRANDS  # local import avoids a cycle
         p = self.p
         short = {b: s for b, s, _ in BRANDS}
 
@@ -310,6 +314,10 @@ class App:
         if rsd:
             items.append(divider("RSD"))
             items += [chip(f"brand:{b}", short[b]) for b in rsd]
+        mon = [b for b in MON_BRANDS if b in present]
+        if mon:
+            items.append(divider("Monitoring"))
+            items += [chip(f"brand:{b}", short[b]) for b in mon]
         return ft.Row(items, spacing=8, scroll=ft.ScrollMode.AUTO, vertical_alignment=ft.CrossAxisAlignment.CENTER)
 
     def header(self):

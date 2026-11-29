@@ -140,17 +140,19 @@ SAFETY_MODELS = {"cps": ["sca", "sc"], "se": ["se1", "se3", "sesyn"], "sol": ["p
 
 # ================================================================= GUIDES
 BRAND_COLOR = {"cps": "#0E7C66", "se": "#C2410C", "sol": "#0369A1", "tigo": "#4D7C0F", "aps": "#BE185D",
-               "multi": "#4F46E5"}
+               "ae": "#7E22CE", "multi": "#4F46E5"}
 # (id, short name, section title) in display order: inverters, then rapid-shutdown makers, then multi-brand topics
 BRANDS = (("cps", "CPS", "CPS inverters"), ("se", "SolarEdge", "SolarEdge inverters"),
           ("sol", "Solectria", "Solectria (Yaskawa) inverters"), ("tigo", "Tigo", "Tigo rapid shutdown"),
-          ("aps", "APsmart", "APsmart rapid shutdown"), ("multi", "Multi-brand", "Multi-brand · mixed sites"))
+          ("aps", "APsmart", "APsmart rapid shutdown"), ("ae", "AlsoEnergy", "AlsoEnergy / Stem monitoring"),
+          ("multi", "Multi-brand", "Multi-brand · mixed sites"))
 INVERTER_BRANDS = ("cps", "se", "sol")
 RSD_BRANDS = ("tigo", "aps")
+MON_BRANDS = ("ae",)
 BRAND_SHORT = {b: s for b, s, _ in BRANDS}
-BRAND_MARK = {"cps": "CPS", "se": "SE", "sol": "YSS", "tigo": "TIGO", "aps": "APS"}
+BRAND_MARK = {"cps": "CPS", "se": "SE", "sol": "YSS", "tigo": "TIGO", "aps": "APS", "ae": "AE"}
 BRAND_TEXT_DARK = {"cps": "#4ADE9F", "se": "#FB923C", "sol": "#7DD3FC", "tigo": "#A3E635", "aps": "#F9A8D4",
-                   "multi": "#A5B4FC"}  # readable on dark surfaces
+                   "ae": "#D8B4FE", "multi": "#A5B4FC"}  # readable on dark surfaces
 
 
 def _lighter(hexcol, f=0.28):

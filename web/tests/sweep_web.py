@@ -102,10 +102,10 @@ def flow_paths(pack):
 
 def routes(pack):
     r = []
-    brands = ["all"] + [f"brand:{b}" for b in ("cps", "se", "sol", "tigo", "aps")]
+    brands = ["all"] + [f"brand:{b}" for b in ("cps", "se", "sol", "tigo", "aps", "ae")]
     for b in brands:
         for mode in ("quick", "detailed"):
-            for tab in ("lookup", "guides", "leds", "settings"):
+            for tab in ("lookup", "guides", "leds", "models3d", "settings"):
                 r.append((f"{tab}-{b}-{mode}", f"#/?tab={tab}&model={b}&mode={mode}"))
             for sec in ("specs", "commission", "comms"):
                 r.append((f"ref-{sec}-{b}-{mode}", f"#/?tab=ref&sec={sec}&model={b}&mode={mode}"))
@@ -119,7 +119,13 @@ def routes(pack):
     r += flow_paths(pack)
     for a in pack.get("articles", []):
         r.append((f"article-{a['id']}", f"#/article/{a['id']}"))
-    for i in range(8):
+    for m in pack.get("models3d", {}).get("models", []):
+        r.append((f"m3d-{m['id']}", f"#/m3d/{m['id']}"))
+    for pn in pack["leds"]["panels"]:   # every state of every rule-based LED panel
+        for led in pn["leds"]:
+            for st in led["states"]:
+                r.append((f"panel-{pn['id']}-{led['id']}-{st}", f"#/?tab=leds&model={pn['models'][0]}&panel={pn['id']}:{led['id']}:{st}"))
+    for i in range(9):   # inverter classes in src/cps/pv_presets.py
         for j in range(6):
             for c in ("fused", "ybranch", "combiner"):
                 r.append((f"strings-{i}-{j}-{c}", f"#/?strings=1&tab=strings&inv={i}&mod={j}&conn={c}&mode=detailed"))
@@ -168,11 +174,11 @@ async def main():
     pack = json.loads((ROOT / "src" / "data" / "pack.json").read_text(encoding="utf-8"))
     rs = routes(pack)
     OUT.mkdir(parents=True, exist_ok=True)
-    shots = {n for n, _ in rs if n.split("-")[0] in ("lookup", "guides", "settings", "article", "strings", "leds") and (
+    shots = {n for n, _ in rs if n.split("-")[0] in ("lookup", "guides", "settings", "article", "strings", "leds", "models3d") and (
         n.endswith("all-quick") or n.endswith("all-detailed") or n.startswith("article") or n in (
             "strings-7-1-fused", "strings-7-1-ybranch", "strings-0-5-combiner", "strings-4-4-fused", "leds-cps-onflashoffslow",
             "leds-all-quick", "lookup-q-zzzz-no-match"))}
-    shots |= {n for n, _ in rs if n.startswith("units")}
+    shots |= {n for n, _ in rs if n.startswith("units") or n.startswith("m3d-") or n.startswith("models3d-")}
     shots |= {n for n, _ in rs if n.startswith("ref-") and n.endswith("-all-quick")}
     shots |= {"fault-" + pack["faults"][i]["id"] + "-detailed" for i in (0, 40, 80, 121)}
     shots |= {n for n, _ in rs if n.startswith("flow-safe-shutdown-") or n.startswith("flow-sol-iso-")}
@@ -184,7 +190,7 @@ async def main():
                 jobs.append((w, hgt, tag, theme, rs[i:i + chunk]))
     results = defaultdict(dict)
     async with async_playwright() as p:
-        browser = await p.chromium.launch()
+        browser = await p.chromium.launch(args=["--enable-unsafe-swiftshader", "--use-angle=swiftshader", "--ignore-gpu-blocklist"])
         await asyncio.gather(*[worker(browser, jobs, results, shots) for _ in range(6)])
         await browser.close()
     bad = {n: {k: v for k, v in d.items() if v} for n, d in results.items()}

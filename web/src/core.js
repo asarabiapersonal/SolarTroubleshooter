@@ -74,15 +74,16 @@ const CALLOUT = { // icon, fg light, bg light, fg dark, bg dark
 };
 const FLOW_ICONS = { shield: "health_and_safety", ground: "cable", grid: "electric_bolt", fan: "wind_power", bolt: "flash_on",
   volt: "speed", arc: "flare", power: "power_settings_new", restart: "restart_alt", temp: "thermostat", network: "router", route: "route" };
-const BRAND_COLOR = { cps: "#0E7C66", se: "#C2410C", sol: "#0369A1", tigo: "#4D7C0F", aps: "#BE185D", multi: "#4F46E5" };
-const BRAND_TEXT_DARK = { cps: "#4ADE9F", se: "#FB923C", sol: "#7DD3FC", tigo: "#A3E635", aps: "#F9A8D4", multi: "#A5B4FC" };
+const BRAND_COLOR = { cps: "#0E7C66", se: "#C2410C", sol: "#0369A1", tigo: "#4D7C0F", aps: "#BE185D", ae: "#7E22CE", multi: "#4F46E5" };
+const BRAND_TEXT_DARK = { cps: "#4ADE9F", se: "#FB923C", sol: "#7DD3FC", tigo: "#A3E635", aps: "#F9A8D4", ae: "#D8B4FE", multi: "#A5B4FC" };
 const BRANDS = [["cps", "CPS", "CPS inverters"], ["se", "SolarEdge", "SolarEdge inverters"],
   ["sol", "Solectria", "Solectria (Yaskawa) inverters"], ["tigo", "Tigo", "Tigo rapid shutdown"],
-  ["aps", "APsmart", "APsmart rapid shutdown"], ["multi", "Multi-brand", "Multi-brand · mixed sites"]];
+  ["aps", "APsmart", "APsmart rapid shutdown"], ["ae", "AlsoEnergy", "AlsoEnergy / Stem monitoring"],
+  ["multi", "Multi-brand", "Multi-brand · mixed sites"]];
 const BRAND_SHORT = Object.fromEntries(BRANDS.map((b) => [b[0], b[1]]));
 const BRAND_TITLE = Object.fromEntries(BRANDS.map((b) => [b[0], b[2]]));
-const BRAND_MARK = { cps: "CPS", se: "SE", sol: "YSS", tigo: "TIGO", aps: "APS" };
-const INVERTER_BRANDS = ["cps", "se", "sol"], RSD_BRANDS = ["tigo", "aps"];
+const BRAND_MARK = { cps: "CPS", se: "SE", sol: "YSS", tigo: "TIGO", aps: "APS", ae: "AE" };
+const INVERTER_BRANDS = ["cps", "se", "sol"], RSD_BRANDS = ["tigo", "aps"], MON_BRANDS = ["ae"];
 const brandFg = (b) => (S.dark ? BRAND_TEXT_DARK[b] : BRAND_COLOR[b]);
 const PRIMARY = () => (S.dark ? "#5DB3EE" : "#0B4F7C");
 
@@ -171,6 +172,7 @@ class Pack {
     this.faultList = raw.faults; this.faults = Object.fromEntries(raw.faults.map((f) => [f.id, f]));
     this.flowList = raw.flows; this.flows = Object.fromEntries(raw.flows.map((f) => [f.id, f]));
     this.leds = raw.leds; this.articleList = raw.articles || []; this.articles = Object.fromEntries(this.articleList.map((a) => [a.id, a]));
+    this.m3d = raw.models3d || { materials: {}, models: [] }; this.m3dList = this.m3d.models; this.m3dById = Object.fromEntries(this.m3dList.map((m) => [m.id, m]));
     this.index = this.faultList.map((f) => [f, [f.code, f.alias || "", f.title, f.keywords || "", f.definition || "", (f.causes || []).join(" ")].join(" ").toLowerCase()]);
   }
   matches(models, sel) {

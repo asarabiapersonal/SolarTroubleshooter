@@ -13,7 +13,13 @@ from .widgets import T, bullets, callout, card, cite, section_title
 PATTERNS = {"on": None, "off": None, "flash": (500, 1600), "slow": (500, 2000), "fast": (500, 500),
             "blink": (500, 500), "flicker": (120, 120)}  # blink/flicker: illustrative (SolarEdge publishes no rates)
 STATE_LABEL = {"on": "On", "off": "Off", "flash": "Flash", "slow": "Slow flash", "fast": "Fast flash",
-               "blink": "Blinking", "flicker": "Flicker"}
+               "blink": "Blinking", "flicker": "Flicker", "green": "Green", "red": "Red"}
+
+
+def _led_look(led, state):
+    """(colour, pattern) - a bi-colour LED lists its colour states in `colors`; those show solid in that colour."""
+    cm = led.get("colors") or {}
+    return (cm[state], "on") if state in cm else (led["color"], state)
 SE_COLS = ["green", "blue", "red"]
 SE_LINKS = {"Isolation or RCD problem": "/flow/se-iso", "Grid error": "/flow/se-grid",
             "Pairing failed": "/flow/se-opt", "Pairing in progress": None,
@@ -265,7 +271,7 @@ def _panel_block(app, pn, dot):
         app.render()
 
     r = _decode_panel(pn, st)
-    leds_row = ft.Row([ft.Column([dot(l["color"], (lambda k=l["id"]: st[k]), size=22),
+    leds_row = ft.Row([ft.Column([dot(_led_look(l, st[l["id"]])[0], (lambda l=l: _led_look(l, st[l["id"]])[1]), size=22),
                                   T(l["label"], size=11, color="#5A6A7E", weight=ft.FontWeight.W_700,
                                     align=ft.TextAlign.CENTER)],
                                  spacing=6, horizontal_alignment=ft.CrossAxisAlignment.CENTER) for l in pn["leds"]],

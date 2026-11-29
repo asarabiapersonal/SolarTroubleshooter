@@ -30,7 +30,7 @@ for a in pack.get("articles", []):
 for t in ["lookup", "guides", "leds", "ref&sec=specs", "ref&sec=commission", "ref&sec=comms", "settings"]:
     routes += [f"/?tab={t}", f"/?tab={t}&theme=dark&mode=detailed"]
 # Strings tab: every inverter class × connection style, every module class, both themes
-for i in range(8):
+for i in range(9):   # inverter classes in src/cps/pv_presets.py
     for conn in ("fused", "ybranch", "combiner"):
         routes.append(f"/?strings=1&tab=strings&inv={i}&conn={conn}" + ("&theme=dark" if (i + len(conn)) % 2 else ""))
 for mi in range(6):
@@ -39,8 +39,12 @@ for mi in range(6):
 for u in ("F", "C"):
     routes += [f"/fault/sca-tempover?mode=quick&units={u}", f"/fault/sca-tempover?mode=detailed&units={u}&theme=dark",
                f"/?tab=ref&sec=specs&units={u}", f"/?strings=1&tab=strings&units={u}", f"/?tab=settings&units={u}"]
-for m in ["brand:cps", "brand:se", "brand:sol", "brand:tigo", "brand:aps"]:
+for m in ["brand:cps", "brand:se", "brand:sol", "brand:tigo", "brand:aps", "brand:ae"]:
     routes += [f"/?tab=lookup&model={m}", f"/?tab=leds&model={m}", f"/?tab=guides&model={m}&theme=dark"]
+# 3D tab and each model's elevation screen
+routes += ["/?tab=models3d", "/?tab=models3d&theme=dark&model=brand:se"]
+for m in pack.get("models3d", {}).get("models", []):
+    routes += [f"/m3d/{m['id']}", f"/m3d/{m['id']}?theme=dark"]
 
 # FILTER=a,b keeps only routes containing one of the substrings (quick targeted passes)
 if os.environ.get("FILTER"):

@@ -2,7 +2,9 @@
    flash 500/1600 ms, slow 500/2000, fast 500/500 (SCA Table 4-1 / SC Table 5-1); blink/flicker illustrative. */
 
 const PERIOD = { flash: 2100, slow: 2500, fast: 1000, blink: 1000, flicker: 240 };
-const STATE_LABEL = { on: "On", off: "Off", flash: "Flash", slow: "Slow flash", fast: "Fast flash", blink: "Blinking", flicker: "Flicker" };
+const STATE_LABEL = { on: "On", off: "Off", flash: "Flash", slow: "Slow flash", fast: "Fast flash", blink: "Blinking", flicker: "Flicker", green: "Green", red: "Red" };
+// a bi-colour LED lists its colour states in `colors` (state -> colour); those states show solid in that colour
+const ledLook = (l, state) => (l.colors && l.colors[state] ? [l.colors[state], "on"] : [l.color, state]);
 const LED_HEX = { green: "#2BD46B", red: "#FF3B3B", blue: "#3BA3FF", yellow: "#FFC233" };
 const SE_COLS = ["green", "blue", "red"];
 const SE_LINKS = { "Isolation or RCD problem": "/flow/se-iso", "Grid error": "/flow/se-grid", "Pairing failed": "/flow/se-opt" };
@@ -116,7 +118,7 @@ function rulePanel(pn) {
   const st = S.panel[pn.id] || (S.panel[pn.id] = Object.assign({}, pn.default));
   const r = decodePanel(pn, st);
   const face = h("div", { class: "face light", style: { "--lg": pn.leds.length > 3 ? "22px" : "30px" } }, h("div", { class: "fl" }, pn.face),
-    h("div", { class: "lrow" }, pn.leds.map((l) => h("div", { class: "lcell" }, ledDot(l.color, st[l.id], 22), l.label))));
+    h("div", { class: "lrow" }, pn.leds.map((l) => h("div", { class: "lcell" }, ledDot(...ledLook(l, st[l.id]), 22), l.label))));
   const sels = pn.leds.map((l) => stateSel(h("div", { class: "lb" }, l.label), l.states, st[l.id], (v) => { st[l.id] = v; render(); }));
   return card(h("div", { class: "col g16" },
     sectionTitle(pn.title, "lightbulb"), tx("Set each LED to match what you see.", 13, { color: "var(--muted)" }),

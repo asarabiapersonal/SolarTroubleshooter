@@ -12,6 +12,7 @@ import asyncio
 import functools
 import http.server
 import json
+import re
 import sys
 import threading
 from pathlib import Path
@@ -21,6 +22,9 @@ from playwright.async_api import async_playwright
 ROOT = Path(__file__).resolve().parents[2]
 DIST = ROOT / "web" / "dist"
 FAILS = []
+PACK = json.loads((ROOT / "src" / "data" / "pack.json").read_text(encoding="utf-8"))
+NF = len(PACK["faults"])
+GL_ARGS = ["--enable-unsafe-swiftshader", "--use-angle=swiftshader", "--ignore-gpu-blocklist"]   # WebGL in headless Chromium
 
 
 def check(cond, msg):
@@ -68,7 +72,7 @@ async def file_tests(browser):
     first = await text(pg, ".fcard .code")
     check(0 < n < 40, f"search 'isolation' narrows results ({n} cards, first {first})")
     await pg.click(".search .clear")
-    check(await pg.locator(".fcard").count() == 122, "clear restores all 122 codes")
+    check(await pg.locator(".fcard").count() == NF, f"clear restores all {NF} codes")
 
     # brand filter
     await pg.click(".mchip:has-text('Solectria')")
@@ -130,6 +134,47 @@ async def file_tests(browser):
     await pg.go_back()
 
     # Strings: hidden until switched on in Settings
+    # 3D models
+    await pg.click(".bnav .nav-i:has-text('3D')")
+    check(await pg.locator(".m3card").count() == len(PACK["models3d"]["models"]), f"3D tab lists {len(PACK['models3d']['models'])} models")
+    await pg.click(".m3card:has-text('SCA36/50/60')")
+    await pg.wait_for_timeout(600)
+    check("#/m3d/cps-sca60" in pg.url and await pg.locator(".v3d canvas").count() == 1, "model card opens the 3D viewer (WebGL canvas)")
+    px = await pg.evaluate("() => { const c = document.querySelector('.v3c'); return [c.width, c.height]; }")
+    check(px[0] > 200 and px[1] > 200, f"canvas sized to the viewer ({px[0]}x{px[1]})")
+    check(await pg.locator(".v3lbl:visible").count() == 3, "three dimension labels shown")
+    await pg.click("label.v3opt:has-text('Shade cover')")
+    await pg.click("details.exp summary:has-text('Parts list')")
+    check(await pg.locator("details.exp .mchip").filter(has_text=re.compile("^Shade cover$")).count() == 1, "Shade cover option adds the cover to the parts list")
+    await pg.locator("details.exp .mchip").filter(has_text=re.compile("^DC switch$")).click()
+    check(await pg.locator("details.exp[open]").count() == 1, "parts list stays open after picking a part")
+    check("left side of the wire-box" in await pg.locator(".card:has(.sect:has-text('DC switch'))").first.inner_text(), "part chip shows the part's details")
+    sel = await pg.evaluate("() => S.v3 && S.v3.sel")
+    check(sel == "DC switch", f"part chip highlights the part in 3D ({sel})")
+    await pg.click(".v3bar .seg button:has-text('Front')")
+    check(await pg.evaluate("() => S.v3.view") == "front", "Front view preset")
+    await pg.click("label.v3opt:has-text('SR-60')")
+    rot = await pg.evaluate("() => S.v3.piv.rotation.x")
+    check(abs(rot + 1.309) < 0.01, f"SR-60 option tilts the inverter to 15° from horizontal (rot {rot:.3f})")
+    check(await pg.locator(".callout:has-text('shade cover is required')").count() == 0, "no shade warning while the cover is on")
+    await pg.click("label.v3opt:has-text('Shade cover')")
+    check(await pg.locator(".callout:has-text('shade cover is required')").count() == 1, "tilted without the cover warns that it's required")
+    await pg.click(".appbar button[aria-label='Back']")
+    check(await pg.evaluate("() => S.v3 === null"), "leaving the viewer frees the WebGL context")
+    await pg.goto(url + "#/?tab=lookup&model=all&q=")
+    # new brand + bi-colour LED
+    await pg.click(".mchip:has-text('AlsoEnergy')")
+    check(await pg.locator(".bhead").count() == 1 and "AlsoEnergy" in await text(pg, ".bhead h2"), "AlsoEnergy chip shows its brand section")
+    check(await pg.locator(".fcard").count() == sum(1 for f in PACK["faults"] if "aews" in f["models"]), "AlsoEnergy symptoms listed")
+    await pg.click(".mchip:has-text('All')")
+    await pg.goto(url + "#/?tab=leds&model=sca25")
+    panel = pg.locator(".card:has(.sect:has-text('SCA25KTL-DO-R'))")
+    await panel.locator(".seg button:has-text('Red')").click()
+    check("Grid not checked yet" in await panel.locator(".callout .ct").inner_text(), "25 kW RSD red -> 'Grid not checked yet'")
+    col = await panel.locator(".lcell").nth(3).locator(".led").evaluate("(e) => getComputedStyle(e).getPropertyValue('--c').trim()")
+    check(col.upper() == "#FF3B3B", f"bi-colour RSD LED turns red ({col})")
+    await pg.goto(url + "#/?tab=lookup&model=all")
+
     check(await pg.locator(".bnav .nav-i:has-text('Strings')").count() == 0, "Strings tab hidden by default")
     await pg.click(".bnav .nav-i:has-text('Settings')")
     check(await pg.locator(".card:has-text('Features in testing')").count() == 1, "Settings lists 'Features in testing'")
@@ -253,7 +298,7 @@ async def pwa_tests(browser):
     await pg.goto(base)
     await pg.wait_for_timeout(300)
     await pg.click(".bnav .nav-i:has-text('Lookup')")
-    check(await pg.locator(".fcard").count() == 122, "reload with the network OFF still shows all 122 codes")
+    check(await pg.locator(".fcard").count() == NF, f"reload with the network OFF still shows all {NF} codes")
     await pg.goto(base + "index.html#/flow/safe-shutdown")
     check(await pg.locator(".step").count() == 1, "offline navigation to a guide works (served from cache)")
     await ctx.close()
@@ -262,7 +307,7 @@ async def pwa_tests(browser):
 
 async def main():
     async with async_playwright() as p:
-        b = await p.chromium.launch()
+        b = await p.chromium.launch(args=GL_ARGS)
         await file_tests(b)
         await pwa_tests(b)
         await b.close()

@@ -1,7 +1,7 @@
 /* screens: app shell + home tabs (mirror src/cps/app.py and screens.py) */
 
 const TABS = [
-  ["lookup", "Lookup", "search"], ["guides", "Guides", "route"], ["leds", "LEDs", "lightbulb"],
+  ["lookup", "Lookup", "search"], ["guides", "Guides", "route"], ["leds", "LEDs", "lightbulb"], ["models3d", "3D", "view_in_ar"],
   ["strings", "Strings", "solar_power"], ["ref", "Reference", "menu_book"], ["settings", "Settings", "settings"],
 ];
 const SAFETY = {
@@ -38,6 +38,8 @@ function modelChips() {
   for (const b of INVERTER_BRANDS) if (present.has(b)) items.push(chip("brand:" + b, BRAND_SHORT[b]));
   const rsd = RSD_BRANDS.filter((b) => present.has(b));
   if (rsd.length) { items.push(h("span", { class: "vbar" }), h("span", { class: "lbl" }, "RSD")); rsd.forEach((b) => items.push(chip("brand:" + b, BRAND_SHORT[b]))); }
+  const mon = MON_BRANDS.filter((b) => present.has(b));
+  if (mon.length) { items.push(h("span", { class: "vbar" }), h("span", { class: "lbl" }, "Monitoring")); mon.forEach((b) => items.push(chip("brand:" + b, BRAND_SHORT[b]))); }
   return h("div", { class: "mchips hscroll" }, items);
 }
 function header() {

@@ -1,6 +1,6 @@
 # SolarTroubleshooter
 
-Offline field guide for commercial inverters up to 200 kW and module-level rapid shutdown: fault-code lookup, step-by-step troubleshooting and commissioning guides, LED decoders, and a string-sizing tool with a wiring diagram.
+Offline field guide for commercial inverters up to 200 kW, module-level rapid shutdown and site monitoring: fault-code lookup, step-by-step troubleshooting and commissioning guides, LED decoders, 3D models built from the manuals' dimension drawings, and a string-sizing tool with a wiring diagram.
 
 ## Get it
 
@@ -20,17 +20,18 @@ Offline field guide for commercial inverters up to 200 kW and module-level rapid
 
 Two versions share the same data pack: a **browser version** (plain JavaScript, `web/`, published to `docs/`) and a **Python + Flet app** (`src/`) for Windows PCs/tablets and Android.
 
-**Brands.** Inverters: **CPS** (from the CPS installation and operation manuals), **SolarEdge** and **Solectria (Yaskawa)**. Rapid shutdown: **Tigo** and **APsmart**. Non-CPS content comes from each manufacturer's published manuals, app notes and help-center articles; every document is listed under **Settings → Source documents** with a link.
+**Brands.** Inverters: **CPS** (from the CPS installation and operation manuals), **SolarEdge** and **Solectria (Yaskawa)**. Rapid shutdown: **Tigo** and **APsmart**. Monitoring: **AlsoEnergy / Stem** (weather stations and data loggers). Non-CPS content comes from each manufacturer's published manuals, app notes and help-center articles; every document is listed under **Settings → Source documents** with a link.
 
 | Area | Content |
 |---|---|
 | **Units** | **°F by default**, °C in Settings. Manual temperatures show °F with the manual's original °C in brackets, e.g. "-22 to +140 °F (-30 to +60 °C)". |
-| **Manufacturer filter** | All · CPS · SolarEdge · Solectria · RSD: Tigo · APsmart. Every tab follows it, and each tab groups its content into one section per brand (plus a multi-brand section). |
-| **Lookup** | 122 codes and symptoms: CPS 60 · SolarEdge 18 · Solectria 34 (PVI TL LCD messages, XGI Critical / Warning / Information events) · Tigo 6 · APsmart 4. Search by code, number, message or symptom. |
-| **Guides** | 32 step-by-step trees: safe shutdown (CPS, SolarEdge, Solectria), troubleshooting (isolation / ground fault, grid, comms, optimizers, Tigo and APsmart RSD), and commissioning (CPS SCA/SC/FlexOM, SolarEdge, Solectria PVI TL and XGI, Tigo, APsmart). |
-| **LEDs** | Interactive decoders: CPS panel and FlexOM gateway, SolarEdge (incl. "P for 2 s"), Solectria PVI TL and XGI status panels, Tigo RSS Transmitter (Pure Signal and original), APsmart Transmitter-PLC. |
+| **Manufacturer filter** | All · CPS · SolarEdge · Solectria · RSD: Tigo · APsmart · Monitoring: AlsoEnergy. Every tab follows it, and each tab groups its content into one section per brand (plus a multi-brand section). |
+| **Lookup** | 160 codes and symptoms: CPS 93 (SCA36-60, SC14/20, SCA25KTL-DO-R, FlexOM) · SolarEdge 19 · Solectria 34 (PVI TL LCD messages, XGI Critical / Warning / Information events) · Tigo 6 · APsmart 4 · AlsoEnergy 4. Search by code, number, message or symptom. |
+| **Guides** | 41 step-by-step trees: safe shutdown (CPS SCA/SC and SCA25, SolarEdge, Solectria), troubleshooting (isolation / ground fault incl. the SolarEdge insulation-tester drill-down, grid, fans, comms, optimizers, SolarEdge microSD firmware and Synergy AC SPD, Tigo and APsmart RSD, AlsoEnergy logger network and weather-station data), and commissioning (CPS SCA/SC/SCA25/FlexOM, SolarEdge incl. generator / Alternative Power Source, Solectria PVI TL and XGI, Tigo, APsmart, AlsoEnergy weather station). |
+| **LEDs** | Interactive decoders: CPS panel, SCA25KTL-DO-R (incl. the green / red RSD light) and FlexOM gateway, SolarEdge (incl. "P for 2 s"), Solectria PVI TL and XGI status panels, Tigo RSS Transmitter (Pure Signal and original), APsmart Transmitter-PLC, AlsoEnergy weather digitizer. |
+| **3D** | Models built in code from the manuals' dimension drawings: CPS SCA36/50/60 (bracket hole pattern, knock-outs, wire-box internals, shade cover, disconnect covers, SR-60 15° tilt rack, clearances), CPS SCA25KTL-DO-R and the SolarEdge Synergy wall layout. Rotate, zoom, tap any part for what it is and where its numbers come from; parts scaled from a drawing are marked approximate. Browser version: three.js (WebGL) with a flat front/side fallback; Flet app: front and side views plus **Open 3D view**. |
 | **Strings** *(in testing)* | **Hidden by default** - turn it on under **Settings → Features in testing**; it then shows an "in testing" banner. String sizing + 2D wiring diagram for 2- and 3-MPPT string inverters. Inverter classes built from published limits: CPS datasheets / manual (14/20 kW 600 V; 23/28 and 50/60 kW 1000 V) and the Solectria PVI TL guide (25 kW 208 V, 36 kW); module classes from PERC, TOPCon, legacy poly and CdTe thin film (datasheet values editable). Connection styles: fused input per string, Y-branch (2 per input), external combiner → fuse-bypass. Draws every module, + / - home-run, fuse, Y node, combiner, MPPT block, DC/AC stage and 3-phase output; checks cold Voc (NEC 690.7), hot / cold Vmp vs the MPPT window, MPPT current and Isc, fusing and back-feed (690.8 / 690.9), per-MPPT and total PV power and DC/AC. Auto-size fills the MPPTs toward a target DC/AC. |
-| **Reference** | *Specs* per product. *Commissioning* checklists. *Comms*: CPS RS485/FlexOM, SolarEdge options/SunSpec/API, Solectria PVI RS485 and XGI Ethernet clusters with third-party DAS, SunSpec PLC rapid shutdown (Tigo vs APsmart limits, Solectria certified pairs), mixed sites. |
+| **Reference** | *Specs* per product. *Commissioning* checklists. *Comms*: CPS RS485/FlexOM, CPS accessories, SolarEdge monitoring alerts / mismatch report and EMI, AlsoEnergy weather-station wiring and Stem logger networking, SolarEdge options/SunSpec/API, Solectria PVI RS485 and XGI Ethernet clusters with third-party DAS, SunSpec PLC rapid shutdown (Tigo vs APsmart limits, Solectria certified pairs), mixed sites. |
 | **Quick / Detailed** | Quick shows short steps. Detailed adds causes, the full procedure and a background explanation. Background text is always labeled **not from manual**. |
 
 Every step cites its source: **manual page** (plus PDF page for CPS), or **document + section + revision** for web documents, with a link to the source.
@@ -41,7 +42,7 @@ Coverage limits: Solectria XGI 1500-175/200 and larger are utility-scale models 
 
 ## 0 · Browser version and the website (`docs/`)
 
-GitHub Pages serves the `docs/` folder at https://asarabiapersonal.github.io/SolarTroubleshooter/. Everything in it is generated by `tools/build_web.py`. Same data pack, same Strings math (cross-checked against `pvcalc.py` on 2,880 combinations) and same look as the Flet app:
+GitHub Pages serves the `docs/` folder at https://asarabiapersonal.github.io/SolarTroubleshooter/. Everything in it is generated by `tools/build_web.py`. Same data pack, same Strings math (cross-checked against `pvcalc.py` on 3,240 combinations) and same look as the Flet app:
 
 | File in `docs/` | What it is |
 |---|---|
@@ -98,7 +99,7 @@ The first build downloads the Android SDK and JDK automatically, so it takes a w
 All troubleshooting content lives in one authoring file, `tools/build_pack.py`:
 
 1. Edit it.
-2. Run `py tools\build_pack.py` (Solectria, Tigo and APsmart content lives in `tools\_brands_sol_rsd.py`, which it loads). The integrity checks catch broken links between guide steps, unknown models/documents, unreachable steps and characters the bundled fonts can't draw.
+2. Run `py tools\build_pack.py` (Solectria, Tigo and APsmart content lives in `tools\_brands_sol_rsd.py`; the CPS 25 kW, accessory, newer SolarEdge and AlsoEnergy content in `tools\_new_nov28.py`; the 3D models in `tools\_models3d.py` - it loads all three). The integrity checks catch broken links between guide steps, unknown models/documents, unreachable steps and characters the bundled fonts can't draw.
 3. The script writes `src/data/pack.json`. Rebuild the app.
 
 **Over-the-air content updates (optional).** You don't have to reinstall the app to update content:
@@ -123,7 +124,7 @@ python -m pytest tests/                 # hand-checked string-sizing numbers and
 
 python tools/check_pvcalc_js.py        # browser == Python: string math and °F conversions (needs Node.js)
 python web/tests/sweep_web.py          # every screen at 5 widths x light/dark: overflow, clipping, overlap, JS errors
-python web/tests/interact_web.py       # clicks through search, guides, LEDs, Strings, settings, update, offline install
+python web/tests/interact_web.py       # clicks through search, guides, LEDs, 3D viewer, Strings, settings, update, offline install
 ```
 
 ## Project layout
@@ -139,6 +140,7 @@ src/cps/article_view.py  Reference articles (comms, third-party monitoring)
 src/cps/fault_view.py  code detail screen
 src/cps/flow_view.py   guided troubleshooting runner
 src/cps/leds_view.py   LED decoders (CPS, FlexOM, SolarEdge) with animated flash timing
+src/cps/model3d_view.py  3D tab: front / side views drawn from the model parts, link to the 3D viewer
 src/cps/data.py        pack loading, validation, search, update download
 src/cps/theme.py       colors, light/dark palettes, glass tokens
 src/cps/widgets.py     shared building blocks (glass panels, lit buttons, callouts, chips)
@@ -146,10 +148,14 @@ src/data/pack.json     generated content (do not hand-edit; use tools/build_pack
 src/assets/            icon, fonts (DejaVu: symbol fallback and monospace codes),
                        bg_light.jpg / bg_dark.jpg ambient-light backgrounds
 tools/_brands_sol_rsd.py   Solectria, Tigo and APsmart content (loaded by build_pack.py)
+tools/_new_nov28.py        CPS SCA25 + accessories, SolarEdge notes, AlsoEnergy / Stem (loaded by build_pack.py)
+tools/_models3d.py         3D model part lists in mm, from the manuals' dimension drawings
+tools/build_three.py       bundles three.js r187 (web/three, npm) into web/src/vendor/three3d.js
 tools/make_backgrounds.py  re-renders the two backgrounds (colors and light positions at the bottom)
 tools/build_web.py     builds the browser version into web/dist/ (inlines pack, icons, backgrounds)
 web/src/               browser version: core.js (data, search, storage), ui.js, screens.js, detail.js,
-                       leds.js, pvcalc.js + strings.js (Strings tab, SVG diagram), main.js, app.css, icons.json
+                       leds.js, pvcalc.js + strings.js (Strings tab, SVG diagram), model3d.js (3D viewer),
+                       main.js, app.css, icons.json, vendor/three3d.js (three.js, loaded only when a 3D view opens)
 web/tests/             browser layout sweep and interaction tests
 ```
 
@@ -161,5 +167,6 @@ web/tests/             browser layout sweep and interaction tests
 
 - Code: MIT (see `LICENSE`).
 - Icons: Google Material Symbols, Apache 2.0 (`web/src/ICONS-LICENSE.txt`).
+- 3D viewer: three.js r187, MIT (`web/src/vendor/THREE-LICENSE.txt`).
 - Fonts used by the Flet app: DejaVu (`src/assets/fonts/DEJAVU-LICENSE.txt`).
-- Product names and trademarks belong to their owners. This project is not affiliated with Chint Power Systems, SolarEdge, Yaskawa Solectria Solar, Tigo or APsmart. Troubleshooting steps are condensed from their published documentation, each with a page or section reference. Always use the current manufacturer documentation.
+- Product names and trademarks belong to their owners. This project is not affiliated with Chint Power Systems, SolarEdge, Yaskawa Solectria Solar, Tigo, APsmart, AlsoEnergy, Stem or Apogee. Troubleshooting steps are condensed from their published documentation, each with a page or section reference. Always use the current manufacturer documentation.

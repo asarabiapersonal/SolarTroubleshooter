@@ -150,5 +150,5 @@ function articleView(aid) {
   blocks.push(card(h("div", { class: "col g8" }, sectionTitle("Sources", "menu_book"), a.sources.map((src) => { const url = PK.docUrl(src);
     return url ? h("a", { class: "docl", href: url, target: "_blank", rel: "noopener", title: url }, icon("open_in_new", 16), h("span", null, PK.cite(src)))
       : h("div", { class: "docl" }, icon("description", 16, "var(--muted)"), h("span", null, PK.cite(src))); }))));
-  return [appBar("Comms reference"), page(blocks, 900)];
+  return [appBar("Reference"), page(blocks, 900)];
 }

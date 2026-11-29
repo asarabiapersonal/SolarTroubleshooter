@@ -1,7 +1,7 @@
 {
   "name": "Inverter Troubleshooter",
   "short_name": "Inverter TS",
-  "description": "Offline inverter & RSD troubleshooting guide (data v2026.11.27-3)",
+  "description": "Offline inverter & RSD troubleshooting guide (data v2026.11.29-1)",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",

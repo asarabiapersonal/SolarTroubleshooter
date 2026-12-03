@@ -34,7 +34,7 @@ sys.path.insert(0, str(ROOT / "src"))
 from cps.pv_presets import CONNECTIONS, INVERTERS, MODULES  # noqa: E402
 
 SITE_URL = "https://asarabiapersonal.github.io/SolarTroubleshooter/"   # GitHub Pages address of docs/
-JS_ORDER = ["core.js", "ui.js", "screens.js", "detail.js", "leds.js", "pvcalc.js", "strings.js", "model3d.js", "main.js"]
+JS_ORDER = ["core.js", "ui.js", "screens.js", "detail.js", "leds.js", "pvcalc.js", "monimport.js", "strings.js", "model3d.js", "main.js"]
 TITLE = "Inverter Troubleshooter"
 
 

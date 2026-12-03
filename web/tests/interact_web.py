@@ -253,6 +253,42 @@ async def file_tests(browser):
     srv.shutdown()
     (upd / "pack.json").unlink()
     upd.rmdir()
+    # Strings -> Performance check -> import a monitoring export (every supported format)
+    import subprocess
+    import tempfile
+    sys.path.insert(0, str(ROOT / "tools"))
+    import check_monimport_js as CM
+    fx = Path(tempfile.mkdtemp())
+    for k, v in CM.build(fx).items():
+        (fx / k).write_bytes(v)
+    (fx / "bad.csv").write_bytes(b"hello,world\n1,2\n")
+    await pg.set_viewport_size({"width": 360, "height": 800})
+    await pg.goto(url + "#/?strings=1&tab=strings&view=perf&inv=8")
+    await pg.wait_for_timeout(300)
+    for name in ("plain.csv", "euro.csv", "utf16.tsv", "portal.xls", "book.xlsx", "book97.xls"):
+        await pg.set_input_files("input[type=file]", str(fx / name))
+        await pg.wait_for_timeout(400)
+        card = await text(pg, ".card:has-text('Monitoring data')")
+        nrow = await pg.locator(".mrow").count()
+        vals = await pg.locator(".editgrid input").evaluate_all("els => els.map(e => e.value)")
+        sw = await pg.evaluate("document.documentElement.scrollWidth")
+        check("129 readings" in card and nrow > 20 and "POA irradiance" in card and vals[7] != "" and sw <= 361,
+              f"import {name}: {nrow} rows shown, readings filled ({vals[7]} V), no sideways page scroll")
+    first = await pg.locator(".mrow").nth(3).inner_text()
+    await pg.locator(".mrow").nth(3).click()
+    await pg.wait_for_timeout(200)
+    check(await pg.locator(".mrow.sel").inner_text() == first, "tapping a row loads that reading")
+    await pg.locator("select").last.select_option(index=1)
+    await pg.wait_for_timeout(200)
+    day = await pg.locator("select").last.evaluate("s => s.options[s.selectedIndex].text")
+    check(day == "2026-11-16" and await pg.locator(".mrow.sel").count() == 0 and await pg.locator(".mrow").count() > 20,
+          f"the Day picker switches the table to another day ({day})")
+    check(await pg.locator(".card:has-text('MPPT comparison') .chk").count() >= 2, "MPPT comparison lines shown")
+    await pg.set_input_files("input[type=file]", str(fx / "bad.csv"))
+    await pg.wait_for_timeout(300)
+    check("No DC voltage" in await text(pg, ".card:has-text('Monitoring data')"), "a file without DC columns shows a clear error")
+    del subprocess
+
     check(not errs, f"no page errors ({errs[:2]})")
     await ctx.close()
 

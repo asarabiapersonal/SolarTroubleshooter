@@ -424,4 +424,9 @@ html[data-theme="dark"] .v3lbl { color: #BFE3FF; background: rgba(12,22,34,.86);
   font-family: var(--mono); border-radius: 8px; }
 .pfrow:nth-child(even) { background: var(--zebra); }
 .pfrow > div:first-child { font-family: var(--sans); font-weight: 700; }
+.pfrow.mrow { width: 100%; border: 0; color: inherit; font: inherit; font-family: var(--mono); text-align: left; cursor: pointer; align-items: center; background: transparent; }
+.pfrow.mrow:nth-child(even) { background: var(--zebra); }
+.pfrow.mrow:hover { background: var(--primary-12); }
+.pfrow.mrow.sel { background: var(--primary-16); box-shadow: inset 3px 0 0 var(--primary); }
+.mcell { display: flex; flex-direction: column; gap: 1px; line-height: 1.25; }
 .pfrow.head { font-family: var(--sans); font-size: 11px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .03em; background: none; }

@@ -340,5 +340,108 @@ function perfSection(st, m, inv, plan) {
       : callout("ok", "Readings match the expected values", "The array is performing as expected for these conditions.");
   const finds = out.findings.filter((f) => f.status !== "fail").map((f) => callout(f.status === "warn" ? "caution" : "info", f.status === "warn" ? "Check the conditions" : "Note", tempText(f.text)));
   const method = callout("info", "How it's calculated", "Cell temp = ambient + (NOCT − 20) × G/800, or module back temp + 3 °C × G/1000 · current scales with G/1000, αIsc and soiling · voltage with βVoc / βVmp and ≈ 2 % per halving of irradiance · operating current also drops by mismatch, shading and age; voltage by DC wiring loss · the MPPT current limit and the AC rating clip the result. Expect ±5 % from meter accuracy and irradiance sensor placement alone.");
-  return [cond, tiles, expTable, fieldCard, verdict, ...finds, results, method].filter(Boolean);
+  return [cond, tiles, expTable, monCard(st, plan), fieldCard, verdict, ...finds, results, method].filter(Boolean);
+}
+
+// ------------------------------------------------------------------ monitoring-file import (MON in monimport.js)
+const MON_MAX_BYTES = 60 * 1024 * 1024;
+function monSetDev(mon, d) {
+  mon.dev = d;
+  mon.recs = MON.records(mon.rows, mon.det, d, mon.dc);
+  mon.sel = MON.peakIndex(mon.recs);
+  mon.day = mon.sel >= 0 ? mon.recs[mon.sel].day : null;
+}
+function monLoad(st, plan, k) { // copy one imported reading into the Performance check readings and conditions
+  const mon = st.mon, r = mon.recs[k];
+  if (!r) return;
+  const a = MON.applyRec(r, plan.length);
+  while (st.pm.mppt.length < plan.length) st.pm.mppt.push({});
+  a.mppt.forEach((x, j) => { st.pm.mppt[j] = Object.assign({}, st.pm.mppt[j], { v: x.v, i: x.i }); });
+  if (mon.det.devices[mon.dev].ac !== null) st.pm.ac = a.ac;
+  if (a.g !== null) st.pc.g = Math.max(0, a.g);
+  if (a.t_amb !== null) st.pc.t_amb = a.t_amb;
+  if (a.t_mod !== null) st.pc.t_mod = a.t_mod;
+  mon.sel = k;
+}
+async function monImport(st, plan, f) {
+  if (f.size > MON_MAX_BYTES) { st.mon = { name: f.name, err: "The file is larger than 60 MB - export a shorter date range." }; render(); return; }
+  st.mon = { name: f.name, busy: true }; render();
+  try {
+    const t = await MON.readTable(new Uint8Array(await f.arrayBuffer()));
+    const det = MON.detect(t.rows);
+    const mon = { name: f.name, kind: t.kind, rows: t.rows, dc: t.dc, det };
+    monSetDev(mon, 0);
+    if (!mon.recs.length) throw new Error("The DC columns were found but every row is empty or zero.");
+    st.mon = mon;
+    monLoad(st, plan, mon.sel);
+  } catch (e) { st.mon = { name: f.name, err: e && e.message ? e.message : String(e) }; }
+  render();
+}
+function monCard(st, plan) {
+  const mon = st.mon;
+  const input = h("input", { type: "file", accept: ".csv,.txt,.tsv,.xls,.xlsx,.htm,.html", style: { display: "none" }, "aria-label": "Monitoring file",
+    onchange: (e) => { const f = e.target.files && e.target.files[0]; if (f) monImport(st, plan, f); } });
+  const btns = h("div", { class: "row wrap", style: { gap: "8px" } }, input, tbtn(mon && !mon.err ? "Import another file" : "Import file", "system_update_alt", () => input.click()),
+    mon ? tbtn("Remove", "close", () => { st.mon = null; render(); }) : null);
+  const kids = [sectionTitle("Monitoring data", "system_update_alt"),
+    tx("Import an export from the monitoring portal (.csv, Excel .xlsx or .xls). The app finds each MPPT's DC voltage and current - and AC power, irradiance and temperatures if the file has them - and fills the readings below from the time you pick.", 12, { color: "var(--muted)" }),
+    btns];
+  if (mon && mon.busy) kids.push(tx(`Reading ${mon.name}…`, 13, { color: "var(--muted)" }));
+  else if (mon && mon.err) kids.push(callout("danger", `Couldn't use ${mon.name}`, mon.err));
+  else if (mon) {
+    const det = mon.det, dev = det.devices[mon.dev], recs = mon.recs, nm = plan.length;
+    const found = [`DC V / A for ${dev.n} MPPT${dev.n !== 1 ? "s" : ""}`];
+    if (dev.ac !== null) found.push("AC power");
+    if (det.g !== null) found.push(det.g_kind === "poa" ? "POA irradiance" : "horizontal irradiance (GHI)");
+    if (det.ta !== null) found.push("ambient temp");
+    if (det.tm !== null) found.push("module temp");
+    kids.push(tx(`${mon.name} · ${recs.length} readings · found ${found.join(", ")}`, 13, { weight: 600 }));
+    if (dev.n !== nm) kids.push(callout("caution", `The file has ${dev.n} MPPT${dev.n !== 1 ? "s" : ""}, the layout above has ${nm}`, "Pick the matching inverter and strings above so each MPPT lines up with the right column."));
+    if (det.g === null) kids.push(callout("info", "No irradiance in the file", "Type the POA irradiance for the time you load into Conditions above - the expected values depend on it. The MPPT-to-MPPT comparison below works without it."));
+    else if (det.g_kind === "ghi") kids.push(callout("caution", "Irradiance is horizontal (GHI), not plane-of-array", "GHI reads low in winter and high in summer compared with the tilted array - correct the irradiance value in Conditions if you know the POA."));
+    const sel = (label, items, value, onchange) => h("div", { class: "field" }, h("label", null, label),
+      h("select", { class: "input", onchange: (e) => onchange(+e.target.value) }, items.map((x, i) => h("option", { value: String(i), selected: i === value }, x))));
+    const days = [...new Set(recs.map((r) => r.day))];
+    const pickers = h("div", { class: "row wrap", style: { gap: "12px 16px", alignItems: "flex-end" } },
+      det.devices.length > 1 ? sel("Device", det.devices.map((d) => d.name), mon.dev, (d) => { monSetDev(mon, d); monLoad(st, plan, mon.sel); render(); }) : null,
+      days.length > 1 ? sel("Day", days, Math.max(0, days.indexOf(mon.day)), (d) => { mon.day = days[d]; render(); }) : null,
+      h("div", { style: { paddingBottom: "6px" } }, tbtn("Load peak hour", "bolt", () => { monLoad(st, plan, MON.peakIndex(recs)); mon.day = recs[mon.sel].day; render(); })));
+    kids.push(pickers);
+    const cmp = MON.compare(recs, plan);
+    const extra = [det.g !== null ? "W/m²" : null, dev.ac !== null ? "AC kW" : null].filter(Boolean);
+    const cols = `minmax(64px, .8fr) repeat(${dev.n}, minmax(92px, 1fr)) minmax(64px, .8fr)` + extra.map(() => " minmax(64px, .8fr)").join("");
+    const minW = 64 + dev.n * 92 + 64 * (1 + extra.length) + 8 * (dev.n + 1 + extra.length) + 20;
+    const rowSt = { gridTemplateColumns: cols, minWidth: `${minW}px` };
+    const timeOf = (r) => (r.t.startsWith(r.day) ? r.t.slice(r.day.length).trim() : r.t) || r.t;
+    const headRow = h("div", { class: "pfrow head", style: rowSt }, h("div", null, "Time"), [...Array(dev.n)].map((_, k) => h("div", null, `MPPT ${k + 1}`)),
+      h("div", null, "DC kW"), extra.map((x) => h("div", null, x)));
+    const body = [];
+    recs.forEach((r, j) => {
+      if (r.day !== mon.day) return;
+      const cr = cmp.rows[j];
+      const cells = [...Array(dev.n)].map((_, k) => {
+        const c = cr && k < cr.cells.length ? cr.cells[k] : null;
+        const ci = c && c.si && c.si !== "ok" ? STATUS[c.si] : null, cv = c && c.sv && c.sv !== "ok" ? STATUS[c.sv] : null;
+        return h("div", { class: "mcell" }, h("span", { style: { color: cv } }, r.v[k] === null ? "–" : `${PV.cf(r.v[k], 0)} V`),
+          h("span", { style: { color: ci } }, r.i[k] === null ? "–" : `${PV.fx(r.i[k], 1)} A`));
+      });
+      body.push(h("button", { type: "button", class: "pfrow mrow" + (j === mon.sel ? " sel" : ""), style: rowSt, "aria-pressed": j === mon.sel ? "true" : "false",
+        onclick: () => { monLoad(st, plan, j); render(); } },
+        h("div", null, timeOf(r)), cells, h("div", null, PV.fx(r.p_kw, 1)),
+        det.g !== null ? h("div", null, r.g === null ? "–" : PV.fx(r.g, 0)) : null, dev.ac !== null ? h("div", null, r.ac === null ? "–" : PV.fx(r.ac, 1)) : null));
+    });
+    kids.push(h("div", { class: "pftable hscroll" }, headRow, body));
+    const cur = recs[mon.sel];
+    kids.push(tx(cur ? `Loaded into the readings: ${cur.t}. Tap another row to load it.` : "Tap a row to load it into the readings.", 12, { color: "var(--muted)" }));
+    kids.push(tx("Amber / red numbers: that MPPT's current per string (or voltage per module) is low compared with the other MPPTs at the same time.", 11.5, { color: "var(--muted)", italic: true }));
+    if (nm >= 2) {
+      const lines = cmp.summ.map((s) => { const t = MON.summText(s), col = s.status ? STATUS[s.status] : STATUS.info;
+        return h("div", { class: "chk" }, icon(s.status ? STATUS_ICON[s.status] : "info", 18, col), h("div", { class: "col g2 grow" }, h("div", { class: "k" }, t.title), h("div", { class: "d" }, t.body))); });
+      kids.push(sectionTitle(`MPPT comparison - all ${cmp.lit} daylight readings`, "fact_check"),
+        tx(`Per-string current uses the layout above: ${plan.map(([n, s2], k) => `MPPT ${k + 1} = ${s2} string${s2 !== 1 ? "s" : ""} × ${n}`).join(" · ")}. If that doesn't match the site, fix the strings first.`, 12, { weight: 600 }),
+        h("div", null, lines),
+        tx("Compares each MPPT with the others at the same moment, so clouds and season cancel out. Only meaningful when the MPPTs share the same tilt and direction and the string counts above match the site.", 11.5, { color: "var(--muted)", italic: true }));
+    }
+  }
+  return card(h("div", { class: "col g10" }, kids), { padding: 18 });
 }

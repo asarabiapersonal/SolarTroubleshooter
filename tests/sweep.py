@@ -37,6 +37,8 @@ for mi in range(6):
     routes += [f"/?strings=1&tab=strings&view=size&mod={mi}", f"/?strings=1&tab=strings&view=size&mod={mi}&conn=combiner&theme=dark&mode=detailed"]
 for i in (0, 6, 8):   # performance check view
     routes += [f"/?strings=1&tab=strings&view=perf&inv={i}", f"/?strings=1&tab=strings&view=perf&inv={i}&theme=dark&mode=detailed"]
+# performance check with an imported monitoring file (tests/run_web.sh sets CPS_TEST_MONFILE)
+routes += ["/?strings=1&tab=strings&view=perf&mon=1", "/?strings=1&tab=strings&view=perf&mon=1&inv=8&theme=dark&mode=detailed"]
 # temperature units: manual text in °F (default) and °C, Strings site temperatures, Settings
 for u in ("F", "C"):
     routes += [f"/fault/sca-tempover?mode=quick&units={u}", f"/fault/sca-tempover?mode=detailed&units={u}&theme=dark",

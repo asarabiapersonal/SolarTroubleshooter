@@ -55,6 +55,16 @@ MODULES = [
            "Common on older sites - note the 1000 V system rating and 15 A fuse."),
     Module("Thin-film CdTe 460 W (high V, low I)", 460, 219.0, 183.1, 2.64, 2.51, -0.28, -0.32, 0.04, 45, 1500, 5,
            "Few modules per string, many strings - usually needs an external combiner."),
+    Module("Heliene 72M 370 W · 72-cell mono", 370, 48.81, 40.153, 9.97, 9.28, -0.31, -0.39, 0.045, 45, 1500, 15,
+           "Heliene 72M datasheet (2017): 1956 × 992 × 40 mm, 23.6 kg. Sold in 1000 V or 1500 V versions - check the label."),
+    Module("Heliene 72M 360 W · 72-cell mono", 360, 48.19, 39.713, 9.81, 9.13, -0.31, -0.39, 0.045, 45, 1500, 15,
+           "Heliene 72M datasheet (2017): 1956 × 992 × 40 mm, 23.6 kg. Sold in 1000 V or 1500 V versions - check the label."),
+    Module("Heliene 72M 350 W · 72-cell mono", 350, 47.57, 39.133, 9.65, 9.01, -0.31, -0.39, 0.045, 45, 1500, 15,
+           "Heliene 72M datasheet (2017): 1956 × 992 × 40 mm, 23.6 kg. Sold in 1000 V or 1500 V versions - check the label."),
+    Module("Heliene 72M 340 W · 72-cell mono", 340, 46.95, 38.503, 9.49, 8.89, -0.31, -0.39, 0.045, 45, 1500, 15,
+           "Heliene 72M datasheet (2017): 1956 × 992 × 40 mm, 23.6 kg. Sold in 1000 V or 1500 V versions - check the label."),
+    Module("Heliene 72M 335 W · 72-cell mono", 335, 46.65, 38.213, 9.41, 8.83, -0.31, -0.39, 0.045, 45, 1500, 15,
+           "Heliene 72M datasheet (2017): 1956 × 992 × 40 mm, 23.6 kg. Sold in 1000 V or 1500 V versions - check the label."),
 ]
 
 CONNECTIONS = [

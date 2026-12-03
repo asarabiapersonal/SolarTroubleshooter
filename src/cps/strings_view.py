@@ -13,7 +13,7 @@ import flet.canvas as cv
 
 from .data import c2f, f2c, f_num, temp_text
 from .pv_presets import CONNECTIONS, INVERTERS, MODULES
-from .pvcalc import Site, auto_size, evaluate
+from .pvcalc import PERF_COND, Site, auto_size, evaluate, perf_compare
 from .widgets import T, callout, card, glass_fill, lit_primary, section_title
 
 STATUS = {"ok": "#16A34A", "warn": "#D97706", "fail": "#DC2626", "info": "#64748B"}
@@ -32,7 +32,7 @@ def _st(app):
     st = app.__dict__.get("sv")
     if st is None:
         st = {"inv": DEFAULT_INV, "mod": DEFAULT_MOD, "mode": "fused", "t_min": -20.0, "t_high": 35.0, "roof": False,
-              "ratio": 1.25, "plan": None, "edit": {}}
+              "ratio": 1.25, "plan": None, "edit": {}, "view": "size", "pc": dict(PERF_COND), "pm": {"mppt": [], "ac": None}}
         app.sv = st
     return st
 
@@ -45,6 +45,8 @@ def apply_query(app, q: dict):
             st[key], st["plan"], st["edit"] = int(q[key][0]), None, {} if key == "mod" else st["edit"]
     if "conn" in q and q["conn"][0] in CONN_SHORT:
         st["mode"], st["plan"] = q["conn"][0], None
+    if "view" in q and q["view"][0] in ("size", "perf"):
+        st["view"] = q["view"][0]
 
 
 def _module(st):
@@ -520,8 +522,21 @@ def build(app):
                               on_click=lambda e: (app.set_setting("strings_on", False),
                                                   app.snack("Strings tab hidden - turn it back on in Settings")))]),
     ], p)
+    view_seg = ft.Row([ft.SegmentedButton(
+        selected=[st.get("view", "size")], show_selected_icon=False,
+        on_change=lambda e: set_(view=list(e.control.selected)[0]),
+        segments=[ft.Segment(value="size", label="String sizing", icon=ft.Icons.TUNE),
+                  ft.Segment(value="perf", label="Performance check", icon=ft.Icons.SPEED)],
+        style=ft.ButtonStyle(bgcolor={ft.ControlState.SELECTED: p.primary, ft.ControlState.DEFAULT: p.chip},
+                             color={ft.ControlState.SELECTED: p.on_primary, ft.ControlState.DEFAULT: p.ink},
+                             side=ft.BorderSide(1, p.glass_edge if p.dark else p.line)))], scroll=ft.ScrollMode.AUTO)
+    if st.get("view") == "perf":
+        return ft.ListView([testing, view_seg, controls, ft.ResponsiveRow(mcards, spacing=12, run_spacing=12), diagram,
+                            *_perf_section(app, st, m, inv, plan), ft.ResponsiveRow([mod_card], spacing=12)],
+                           spacing=14, padding=ft.Padding.only(left=pad, right=pad, top=16, bottom=28), expand=True)
     lv = ft.ListView([
         testing,
+        view_seg,
         controls,
         ft.ResponsiveRow(mcards, spacing=12, run_spacing=12),
         verdict,
@@ -532,3 +547,168 @@ def build(app):
         method,
     ], spacing=14, padding=ft.Padding.only(left=pad, right=pad, top=16, bottom=28), expand=True)
     return lv
+
+
+# ------------------------------------------------------------------ performance check (mirror of perfSection in strings.js)
+def _opt_field(app, label, value, on_set):
+    """Empty = not measured."""
+    p = app.p
+
+    def commit(e):
+        t = str(e.control.value).strip().replace(",", ".")
+        if not t:
+            on_set(None)
+            return
+        try:
+            on_set(float(t))
+        except ValueError:
+            app.snack(f"{label}: enter a number or leave it empty")
+
+    return ft.TextField(value="" if value is None else f"{value:g}", label=label, hint_text="-", dense=True, filled=True,
+                        fill_color=p.glass_hi, border_radius=10, text_size=14, keyboard_type=ft.KeyboardType.NUMBER,
+                        border_color=p.glass_edge if p.dark else p.line, on_blur=commit, on_submit=commit)
+
+
+def _perf_section(app, st, m, inv, plan):
+    p = app.p
+    c, pm = st["pc"], st["pm"]
+    while len(pm["mppt"]) < len(plan):
+        pm["mppt"].append({})
+    out = perf_compare(m, inv, plan, c, {"mppt": pm["mppt"][:len(plan)], "ac": pm["ac"]})
+    e = out["exp"]
+
+    def set_c(**kw):
+        c.update(kw)
+        app.render()
+
+    def set_m(k, key, v):
+        pm["mppt"][k] = {**pm["mppt"][k], key: v}
+        app.render()
+
+    def reset_c():
+        st["pc"] = dict(PERF_COND)
+        app.render()
+
+    def clear_m():
+        st["pm"] = {"mppt": [], "ac": None}
+        app.render()
+
+    from_mod = c.get("t_mod") is not None
+    t_mod_show = None if not from_mod else _t_val(app, c["t_mod"])
+
+    def fl(lab, key):
+        return ft.Container(_field(app, lab, c[key], lambda v, key=key: set_c(**{key: v})), col={"xs": 6, "md": 4})
+
+    cond = card(ft.Column([
+        section_title("Conditions right now", p, ft.Icons.LIGHT_MODE),
+        T("Read irradiance with a meter in the plane of the array (or the site's POA sensor) at the same time as the "
+          "electrical readings.", size=12, color=p.muted),
+        ft.ResponsiveRow([
+            ft.Container(_field(app, "Irradiance POA (W/m²)", c["g"], lambda v: set_c(g=max(0.0, v))), col={"xs": 6, "md": 4}),
+            ft.Container(_field(app, f"Ambient ({_t_unit(app)})", _t_val(app, c["t_amb"]),
+                                lambda v: set_c(t_amb=f2c(v) if app.use_f else v)), col={"xs": 6, "md": 4}),
+            ft.Container(_opt_field(app, f"Module back temp ({_t_unit(app)})", t_mod_show,
+                                    lambda v: set_c(t_mod=None if v is None else (f2c(v) if app.use_f else v))), col={"xs": 12, "md": 4}),
+        ], spacing=12, run_spacing=10),
+        T(f"Cell temperature {_t_fmt(app, e['t_cell'])} from the module back temperature (+3 °C at 1000 W/m²)." if from_mod else
+          f"Cell temperature {_t_fmt(app, e['t_cell'])} estimated from ambient and NOCT - enter a module back temperature for a "
+          "better number.", size=12, color=p.muted),
+        section_title("Losses and age", p, ft.Icons.TUNE),
+        ft.ResponsiveRow([fl("Soiling (%)", "soil"), fl("Mismatch (%)", "mism"), fl("DC wiring (%)", "wire"),
+                          fl("Shading / other (%)", "other"), fl("System age (years)", "years"), fl("Degradation (%/yr)", "degr"),
+                          fl("Inverter efficiency (%)", "eta")], spacing=10, run_spacing=10),
+        ft.Row([ft.TextButton("Reset conditions", icon=ft.Icons.RESTART_ALT, on_click=lambda ev: reset_c())]),
+    ], spacing=12), p, padding=18)
+
+    tiles = ft.ResponsiveRow([
+        _tile(app, "Cell temp", _t_fmt(app, e["t_cell"]), "from module temp" if from_mod else "from ambient"),
+        _tile(app, "Expected DC", f"{e['p_dc_kw']:.1f} kW", f"{e['p_stc_kw']:.1f} kW at STC"),
+        _tile(app, "Expected AC", f"{e['p_ac_kw']:.1f} kW", "at the AC rating (clipping)" if e["ac_clipped"] else f"{inv.ac_kw:g} kW rating",
+              STATUS["warn"] if e["ac_clipped"] else None),
+        _tile(app, "Expected PR", f"{e['pr'] * 100:.0f} %", "AC ÷ (STC × G/1000)"),
+        _tile(app, "Voc / module", f"{e['voc_m']:.1f} V", "at these conditions"),
+        _tile(app, "Imp / module", f"{e['imp_m']:.2f} A", "after soiling"),
+    ], spacing=12, run_spacing=12)
+
+    def cell(v, w, color=None, bold=False, mono=True):
+        return ft.Container(T(v, size=13, color=color or p.ink, mono=mono, weight=ft.FontWeight.W_700 if bold else None), width=w)
+
+    widths = (120, 90, 100, 120, 90, 90)
+    head = ft.Row([ft.Container(T(x, size=11, weight=ft.FontWeight.W_700, color=p.muted), width=w)
+                   for x, w in zip(("MPPT", "STRING VOC", "OPERATING V", "OPERATING I", "STRING ISC", "DC POWER"), widths)], spacing=8)
+    rows = [head]
+    for r in e["mppt"]:
+        if not (r["n"] and r["strings"]):
+            continue
+        rows.append(ft.Row([cell(f"MPPT {r['idx']} · {r['strings']} × {r['n']}", widths[0], bold=True, mono=False),
+                            cell(f"{r['voc']:,.0f} V", widths[1]), cell(f"{r['vmp']:,.0f} V", widths[2]),
+                            cell(f"{r['imp']:.1f} A" + (" (limit)" if r["clipped"] else ""), widths[3], STATUS["warn"] if r["clipped"] else None),
+                            cell(f"{r['isc_str']:.2f} A", widths[4]), cell(f"{r['p_kw']:.2f} kW", widths[5])], spacing=8))
+    exp_table = card(ft.Column([
+        section_title("Ideal values at these conditions", p, ft.Icons.SPEED),
+        ft.Row([ft.Column(rows, spacing=8)], scroll=ft.ScrollMode.AUTO),
+        T("String Voc / Isc are for ONE string tested on its own (disconnected). Operating V / I are what the inverter shows "
+          "for the MPPT while producing.", size=11.5, color=p.muted, italic=True),
+    ], spacing=10), p, padding=18)
+
+    mcf = []
+    for k, (n, s) in enumerate(plan):
+        if not (n and s):
+            continue
+        x = pm["mppt"][k] or {}
+        mcf.append(card(ft.Column([
+            T(f"MPPT {k + 1} readings", size=14, weight=ft.FontWeight.W_700, color=p.ink),
+            ft.ResponsiveRow([ft.Container(_opt_field(app, lab, x.get(key), lambda v, k=k, key=key: set_m(k, key, v)), col={"xs": 6})
+                              for key, lab in (("v", "Operating V"), ("i", "Operating I (A)"), ("voc", "One string Voc (V)"),
+                                               ("isc", "One string Isc (A)"))], spacing=10, run_spacing=10),
+        ], spacing=8), p, padding=14, col={"xs": 12, "md": 6, "lg": 12 // max(1, len([q for q in plan if q[0] and q[1]]))}))
+
+    def set_ac(v):
+        pm["ac"] = v
+        app.render()
+
+    field_card = card(ft.Column([
+        section_title("Field readings", p, ft.Icons.STRAIGHTEN),
+        T("Type in what you measure - leave anything you didn't measure empty.", size=12, color=p.muted),
+        ft.ResponsiveRow(mcf, spacing=12, run_spacing=12),
+        ft.ResponsiveRow([ft.Container(_opt_field(app, "Inverter AC output (kW)", pm["ac"], set_ac), col={"xs": 12, "md": 4}),
+                          ft.Container(ft.TextButton("Clear readings", icon=ft.Icons.RESTART_ALT, on_click=lambda ev: clear_m()),
+                                       col={"xs": 12, "md": 4}, alignment=ft.Alignment.CENTER_LEFT)], spacing=12),
+    ], spacing=12), p, padding=18)
+
+    def row_el(c2):
+        col = STATUS[c2["status"]]
+        return ft.Column([
+            ft.Row([ft.Icon(STATUS_ICON[c2["status"]], color=col, size=18), T(c2["label"], size=13, color=p.ink, expand=True),
+                    T(f"{c2['meas']} · {c2['ratio'] * 100:.0f} %", size=13, color=col if c2["status"] != "ok" else p.ink, mono=True),
+                    T(f"expected {c2['exp']}", size=12, color=p.muted)], spacing=8, vertical_alignment=ft.CrossAxisAlignment.START),
+            ft.Container(T(temp_text(c2["why"], app.use_f), size=12, color=p.muted), padding=ft.Padding.only(left=26))], spacing=2)
+
+    kids = [section_title("Measured vs expected", p, ft.Icons.FACT_CHECK)]
+    for r in out["rows"]:
+        if r["checks"]:
+            kids.append(T(f"MPPT {r['idx']}", size=12, weight=ft.FontWeight.W_700, color=p.muted))
+            kids += [row_el(x) for x in r["checks"]]
+    if out["total"]:
+        kids.append(T("System", size=12, weight=ft.FontWeight.W_700, color=p.muted))
+        kids += [row_el(x) for x in out["total"]]
+    if len(kids) == 1:
+        kids.append(T("Enter field readings above to compare them with the ideal values.", size=13, color=p.muted))
+    results = card(ft.Column(kids, spacing=8), p, padding=18)
+    allc = [x for r in out["rows"] for x in r["checks"]] + out["total"]
+    nf = sum(1 for x in allc if x["status"] == "fail")
+    nw = sum(1 for x in allc if x["status"] == "warn")
+    verdict = None
+    if allc:
+        verdict = (callout("danger", f"{nf} reading{'s' if nf != 1 else ''} well below expected", "See the red lines - each says what usually causes it.", p)
+                   if nf else callout("caution", f"{nw} reading{'s' if nw != 1 else ''} slightly off",
+                                      "Within about 5-15 % - recheck conditions (irradiance, cell temperature) before chasing a fault.", p)
+                   if nw else callout("ok", "Readings match the expected values", "The array is performing as expected for these conditions.", p))
+    finds = [callout("caution" if f["status"] == "warn" else "info", "Check the conditions" if f["status"] == "warn" else "Note",
+                     temp_text(f["text"], app.use_f), p) for f in out["findings"] if f["status"] != "fail"]
+    method = callout("info", "How it's calculated",
+                     "Cell temp = ambient + (NOCT - 20) × G/800, or module back temp + 3 °C × G/1000 · current scales with G/1000, αIsc "
+                     "and soiling · voltage with βVoc / βVmp and ≈ 2 % per halving of irradiance · operating current also drops by "
+                     "mismatch, shading and age; voltage by DC wiring loss · the MPPT current limit and the AC rating clip the result. "
+                     "Expect ±5 % from meter accuracy and irradiance sensor placement alone.", p)
+    return [x for x in [cond, tiles, exp_table, field_card, verdict, *finds, results, method] if x is not None]

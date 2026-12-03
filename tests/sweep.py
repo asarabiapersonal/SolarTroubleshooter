@@ -32,13 +32,15 @@ for t in ["lookup", "guides", "leds", "ref&sec=specs", "ref&sec=commission", "re
 # Strings tab: every inverter class × connection style, every module class, both themes
 for i in range(9):   # inverter classes in src/cps/pv_presets.py
     for conn in ("fused", "ybranch", "combiner"):
-        routes.append(f"/?strings=1&tab=strings&inv={i}&conn={conn}" + ("&theme=dark" if (i + len(conn)) % 2 else ""))
+        routes.append(f"/?strings=1&tab=strings&view=size&inv={i}&conn={conn}" + ("&theme=dark" if (i + len(conn)) % 2 else ""))
 for mi in range(6):
-    routes += [f"/?strings=1&tab=strings&mod={mi}", f"/?strings=1&tab=strings&mod={mi}&conn=combiner&theme=dark&mode=detailed"]
+    routes += [f"/?strings=1&tab=strings&view=size&mod={mi}", f"/?strings=1&tab=strings&view=size&mod={mi}&conn=combiner&theme=dark&mode=detailed"]
+for i in (0, 6, 8):   # performance check view
+    routes += [f"/?strings=1&tab=strings&view=perf&inv={i}", f"/?strings=1&tab=strings&view=perf&inv={i}&theme=dark&mode=detailed"]
 # temperature units: manual text in °F (default) and °C, Strings site temperatures, Settings
 for u in ("F", "C"):
     routes += [f"/fault/sca-tempover?mode=quick&units={u}", f"/fault/sca-tempover?mode=detailed&units={u}&theme=dark",
-               f"/?tab=ref&sec=specs&units={u}", f"/?strings=1&tab=strings&units={u}", f"/?tab=settings&units={u}"]
+               f"/?tab=ref&sec=specs&units={u}", f"/?strings=1&tab=strings&view=size&units={u}", f"/?tab=settings&units={u}"]
 for m in ["brand:cps", "brand:se", "brand:sol", "brand:tigo", "brand:aps", "brand:ae"]:
     routes += [f"/?tab=lookup&model={m}", f"/?tab=leds&model={m}", f"/?tab=guides&model={m}&theme=dark"]
 # 3D tab and each model's elevation screen

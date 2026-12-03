@@ -9,7 +9,8 @@ const INVS = PRESETS.inverters, MODS = PRESETS.modules, CONNS = PRESETS.connecti
 
 function svState() {
   if (!S.sv) S.sv = { inv: INVS.findIndex((x) => x.ac_kw === 60), mod: MODS.findIndex((x) => x.pmax === 550), mode: "fused",
-    t_min: -20, t_high: 35, roof: false, ratio: 1.25, plan: null, edit: {}, zoom: null };
+    t_min: -20, t_high: 35, roof: false, ratio: 1.25, plan: null, edit: {}, zoom: null, view: "size",
+    pc: Object.assign({}, PV.PERF_COND), pm: { mppt: [], ac: null } };
   return S.sv;
 }
 function stringsQuery(q) { // deep links / tests: ?tab=strings&inv=6&mod=1&conn=ybranch
@@ -17,6 +18,7 @@ function stringsQuery(q) { // deep links / tests: ?tab=strings&inv=6&mod=1&conn=
   if (/^\d+$/.test(q.inv || "") && +q.inv < INVS.length) { st.inv = +q.inv; st.plan = null; }
   if (/^\d+$/.test(q.mod || "") && +q.mod < MODS.length) { st.mod = +q.mod; st.plan = null; st.edit = {}; }
   if (q.conn in CONN_SHORT) { st.mode = q.conn; st.plan = null; }
+  if (q.view === "perf" || q.view === "size") st.view = q.view;
 }
 // site temperatures are kept in °C (the math and the datasheets use °C) and shown in the chosen unit
 const tVal = (c) => (useF() ? Number(fNum(C2F(c))) : c);
@@ -257,5 +259,86 @@ function stringsTab() {
   const testing = callout("caution", "In testing - check every result", h("div", { class: "col g8" },
     tx("This sizing tool hasn't been field-tested yet. Confirm string lengths, currents and fusing against the module and inverter datasheets, the NEC edition you work under and the AHJ.", 14),
     h("div", null, tbtn("Hide the Strings tab", "close", () => { setSetting("strings_on", false); toast("Strings tab hidden - turn it back on in Settings"); }))));
-  return page([testing, controls, h("div", { class: "mppts n" + plan.length }, mcards), verdict, tiles, diagram, checks, h("div", { class: "grid two", style: { "--min": "440px" } }, invCard, modCard), method]);
+  const viewSeg = h("div", { class: "hscroll" }, seg([["size", "String sizing", "tune"], ["perf", "Performance check", "speed"]], st.view || "size",
+    (v) => { st.view = v; render(); }));
+  if (st.view === "perf") return page([testing, viewSeg, controls, h("div", { class: "mppts n" + plan.length }, mcards), diagram, ...perfSection(st, m, inv, plan), modCard]);
+  return page([testing, viewSeg, controls, h("div", { class: "mppts n" + plan.length }, mcards), verdict, tiles, diagram, checks, h("div", { class: "grid two", style: { "--min": "440px" } }, invCard, modCard), method]);
+}
+
+// ------------------------------------------------------------------ performance check (expected vs field readings)
+function optField(label, value, onset, cls) { // empty = not measured
+  return h("div", { class: "field" + (cls ? " " + cls : "") }, h("label", null, label),
+    h("input", { class: "input", type: "text", inputmode: "decimal", value: value === null || value === undefined ? "" : PV.g(value), placeholder: "-",
+      style: { padding: "10px 12px" },
+      onchange: (e) => { const t = String(e.target.value).trim().replace(",", ".");
+        if (!t) { onset(null); return; }
+        const v = parseFloat(t); if (!isFinite(v)) { toast(`${label}: enter a number or leave it empty`); e.target.value = ""; return; } onset(v); },
+      onkeydown: (e) => { if (e.key === "Enter") e.target.blur(); } }));
+}
+function perfSection(st, m, inv, plan) {
+  const c = st.pc, pm = st.pm;
+  while (pm.mppt.length < plan.length) pm.mppt.push({});
+  const out = PV.perfCompare(m, inv, plan, c, { mppt: pm.mppt.slice(0, plan.length), ac: pm.ac });
+  const e = out.exp;
+  const setC = (kw) => { Object.assign(c, kw); render(); };
+  const setM = (k, key, v) => { pm.mppt[k] = Object.assign({}, pm.mppt[k], { [key]: v }); render(); };
+  const tcFrom = c.t_mod !== null && c.t_mod !== undefined ? "module" : "ambient";
+  const fl = (lab, key, cls) => numField(lab, c[key], (v) => setC({ [key]: v }), cls);
+  const cond = card(h("div", { class: "col g12" },
+    sectionTitle("Conditions right now", "light_mode"),
+    tx("Read irradiance with a meter in the plane of the array (or the site's POA sensor) at the same time as the electrical readings.", 12, { color: "var(--muted)" }),
+    h("div", { class: "row wrap", style: { gap: "12px 16px", alignItems: "flex-end" } },
+      numField("Irradiance POA (W/m²)", c.g, (v) => setC({ g: Math.max(0, v) }), "tf"),
+      numField(`Ambient (${tUnit()})`, tVal(c.t_amb), (v) => setC({ t_amb: useF() ? F2C(v) : v }), "tf"),
+      optField(`Module back temp (${tUnit()})`, c.t_mod === null || c.t_mod === undefined ? null : tVal(c.t_mod), (v) => setC({ t_mod: v === null ? null : useF() ? F2C(v) : v }), "tf")),
+    tx(tcFrom === "module" ? `Cell temperature ${tFmt(e.t_cell)} from the module back temperature (+3 °C at 1000 W/m²).`
+      : `Cell temperature ${tFmt(e.t_cell)} estimated from ambient and NOCT - enter a module back temperature for a better number.`, 12, { color: "var(--muted)" }),
+    sectionTitle("Losses and age", "tune"),
+    h("div", { class: "editgrid" }, fl("Soiling (%)", "soil"), fl("Mismatch (%)", "mism"), fl("DC wiring (%)", "wire"), fl("Shading / other (%)", "other"),
+      fl("System age (years)", "years"), fl("Degradation (%/yr)", "degr"), fl("Inverter efficiency (%)", "eta")),
+    h("div", null, tbtn("Reset conditions", "restart_alt", () => { st.pc = Object.assign({}, PV.PERF_COND); render(); }))), { padding: 18 });
+
+  const tile = (k, v, s2, col) => h("div", { class: "tile" }, h("div", { class: "k" }, k), h("div", { class: "v", style: { color: col || null } }, v), s2 ? h("div", { class: "s" }, s2) : null);
+  const tiles = h("div", { class: "tiles" },
+    tile("Cell temp", tFmt(e.t_cell), tcFrom === "module" ? "from module temp" : "from ambient"),
+    tile("Expected DC", `${PV.fx(e.p_dc_kw, 1)} kW`, `${PV.fx(e.p_stc_kw, 1)} kW at STC`),
+    tile("Expected AC", `${PV.fx(e.p_ac_kw, 1)} kW`, e.ac_clipped ? "at the AC rating (clipping)" : `${PV.g(inv.ac_kw)} kW rating`, e.ac_clipped ? STATUS.warn : null),
+    tile("Expected PR", `${PV.fx(e.pr * 100, 0)} %`, "AC ÷ (STC × G/1000)"),
+    tile("Voc / module", `${PV.fx(e.voc_m, 1)} V`, "at these conditions"), tile("Imp / module", `${PV.fx(e.imp_m, 2)} A`, "after soiling"));
+  const head = (cols) => h("div", { class: "pfrow head" }, cols.map((x) => h("div", null, x)));
+  const used = e.mppt.filter((r) => r.n && r.strings);
+  const expTable = card(h("div", { class: "col g10" }, sectionTitle("Ideal values at these conditions", "speed"),
+    h("div", { class: "pftable hscroll" }, head(["MPPT", "String Voc", "Operating V", "Operating I", "String Isc", "DC power"]),
+      used.map((r) => h("div", { class: "pfrow" }, h("div", null, `MPPT ${r.idx}`, h("span", { class: "muted" }, ` · ${r.strings} × ${r.n}`)),
+        h("div", null, `${PV.cf(r.voc, 0)} V`), h("div", null, `${PV.cf(r.vmp, 0)} V`), h("div", { style: { color: r.clipped ? STATUS.warn : null } }, `${PV.fx(r.imp, 1)} A${r.clipped ? " (limit)" : ""}`),
+        h("div", null, `${PV.fx(r.isc_str, 2)} A`), h("div", null, `${PV.fx(r.p_kw, 2)} kW`)))),
+    tx("String Voc / Isc are for ONE string tested on its own (disconnected). Operating V / I are what the inverter shows for the MPPT while producing.", 11.5, { color: "var(--muted)", italic: true })), { padding: 18 });
+
+  const mcardsF = plan.map(([n, s], k) => { if (!(n && s)) return null; const x = pm.mppt[k] || {};
+    return card(h("div", { class: "col g8" }, tx(`MPPT ${k + 1} readings`, 14, { weight: 700 }),
+      h("div", { class: "editgrid" }, optField("Operating V", x.v, (v) => setM(k, "v", v)), optField("Operating I (A)", x.i, (v) => setM(k, "i", v)),
+        optField("One string Voc (V)", x.voc, (v) => setM(k, "voc", v)), optField("One string Isc (A)", x.isc, (v) => setM(k, "isc", v)))), { padding: 14 }); }).filter(Boolean);
+  const fieldCard = card(h("div", { class: "col g12" }, sectionTitle("Field readings", "straighten"),
+    tx("Type in what you measure - leave anything you didn't measure empty.", 12, { color: "var(--muted)" }),
+    h("div", { class: "mppts n" + Math.max(1, mcardsF.length) }, mcardsF),
+    h("div", { class: "row wrap", style: { gap: "12px 16px", alignItems: "flex-end" } }, optField("Inverter AC output (kW)", pm.ac, (v) => { pm.ac = v; render(); }, "tf"),
+      h("div", { style: { paddingBottom: "6px" } }, tbtn("Clear readings", "restart_alt", () => { st.pm = { mppt: [], ac: null }; render(); })))), { padding: 18 });
+
+  const rowEl = (c2) => { const col = STATUS[c2.status];
+    return h("div", { class: "chk" }, icon(STATUS_ICON[c2.status], 18, col), h("div", { class: "col g2 grow" }, h("div", { class: "k" }, c2.label), h("div", { class: "d" }, tempText(c2.why))),
+      h("div", { class: "v" }, h("div", { style: { color: c2.status !== "ok" ? col : null } }, `${c2.meas} · ${PV.fx(c2.ratio * 100, 0)} %`),
+        h("div", { class: "muted", style: { fontWeight: 500, fontFamily: "var(--sans)", fontSize: "12px" } }, `expected ${c2.exp}`))); };
+  const kids = [sectionTitle("Measured vs expected", "fact_check")];
+  for (const r of out.rows) if (r.checks.length) kids.push(tx(`MPPT ${r.idx}`, 12, { weight: 700, color: "var(--muted)" }), h("div", null, r.checks.map(rowEl)));
+  if (out.total.length) kids.push(tx("System", 12, { weight: 700, color: "var(--muted)" }), h("div", null, out.total.map(rowEl)));
+  if (kids.length === 1) kids.push(tx("Enter field readings above to compare them with the ideal values.", 13, { color: "var(--muted)" }));
+  const results = card(h("div", { class: "col g8" }, kids), { padding: 18 });
+  const allc = out.rows.flatMap((r) => r.checks).concat(out.total);
+  const nf = allc.filter((x) => x.status === "fail").length, nw = allc.filter((x) => x.status === "warn").length;
+  const verdict = !allc.length ? null : nf ? callout("danger", `${nf} reading${nf !== 1 ? "s" : ""} well below expected`, "See the red lines - each says what usually causes it.")
+    : nw ? callout("caution", `${nw} reading${nw !== 1 ? "s" : ""} slightly off`, "Within about 5-15 % - recheck conditions (irradiance, cell temperature) before chasing a fault.")
+      : callout("ok", "Readings match the expected values", "The array is performing as expected for these conditions.");
+  const finds = out.findings.filter((f) => f.status !== "fail").map((f) => callout(f.status === "warn" ? "caution" : "info", f.status === "warn" ? "Check the conditions" : "Note", tempText(f.text)));
+  const method = callout("info", "How it's calculated", "Cell temp = ambient + (NOCT − 20) × G/800, or module back temp + 3 °C × G/1000 · current scales with G/1000, αIsc and soiling · voltage with βVoc / βVmp and ≈ 2 % per halving of irradiance · operating current also drops by mismatch, shading and age; voltage by DC wiring loss · the MPPT current limit and the AC rating clip the result. Expect ±5 % from meter accuracy and irradiance sensor placement alone.");
+  return [cond, tiles, expTable, fieldCard, verdict, ...finds, results, method].filter(Boolean);
 }

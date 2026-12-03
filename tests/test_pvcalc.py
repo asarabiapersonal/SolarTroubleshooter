@@ -75,3 +75,25 @@ def test_auto_size_respects_limits():
     assert all(n == 17 for n, s in plan if s)
     assert summ["p_dc_kw"] <= INV60.pv_total_kw
     assert not any(c.status == "fail" for r in res for c in r.checks)
+
+
+def test_perf_expected_stc():
+    from cps.pvcalc import PERF_COND, perf_expected
+    m, inv = MODULES[1], INVERTERS[-1]
+    cond = dict(PERF_COND, g=1000, t_amb=0, t_mod=22, soil=0, mism=0, wire=0, other=0, years=0, eta=100)   # cell = 25 °C
+    e = perf_expected(m, inv, [(10, 1), (0, 0), (0, 0)], cond)
+    assert abs(e["t_cell"] - 25) < 1e-9
+    r = e["mppt"][0]
+    assert abs(r["voc"] - 10 * m.voc) < 1e-6 and abs(r["vmp"] - 10 * m.vmp) < 1e-6 and abs(r["imp"] - m.imp) < 1e-9
+
+
+def test_perf_missing_string():
+    from cps.pvcalc import PERF_COND, perf_compare, perf_expected
+    m, inv = MODULES[1], INVERTERS[-1]
+    plan = [(16, 3), (16, 3), (16, 3)]
+    cond = dict(PERF_COND, g=700, t_amb=20)
+    e = perf_expected(m, inv, plan, cond)
+    r = e["mppt"][0]
+    out = perf_compare(m, inv, plan, cond, {"mppt": [{"v": r["vmp"], "i": r["imp"] * 2 / 3}], "ac": None})
+    chk = {c["key"]: c for c in out["rows"][0]["checks"]}
+    assert chk["v"]["status"] == "ok" and chk["i"]["status"] == "fail" and "1 of 3" in chk["i"]["why"]

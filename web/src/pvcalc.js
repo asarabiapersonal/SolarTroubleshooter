@@ -152,5 +152,103 @@ const PV = (() => {
     }
     return best || empty;
   }
-  return { FUSE_SIZES, nextFuse, vocAt, vmpAt, bVmp, tCellHot, tCellColdSun, stringLimits, evaluate, autoSize, fx, c0, g };
+
+  // ---------------------------------------------------------------- field performance check (port of perf_* in pvcalc.py)
+  const PERF_COND = { g: 1000, t_amb: 25, t_mod: null, soil: 2, mism: 2, wire: 1.5, other: 0, years: 0, degr: 0.5, eta: 98 };
+  const cf = (x, d) => { const s = fx(x, d); const neg = s.startsWith("-"); const t = neg ? s.slice(1) : s; const [a, b] = t.split(".");
+    return (neg ? "-" : "") + a.replace(/\B(?=(\d{3})+(?!\d))/g, ",") + (b !== undefined ? "." + b : ""); };
+  const kLight = (g) => (g > 0 ? 1 + 0.03 * Math.log(g / 1000) : 0);
+  const perfTCell = (m, c) => (c.t_mod !== null && c.t_mod !== undefined ? c.t_mod + 3 * c.g / 1000 : c.t_amb + (m.noct - 20) * c.g / 800);
+  function perfExpected(m, inv, mppts, c) {
+    const g = Math.max(0, c.g), tc = perfTCell(m, c), dt = tc - 25, kv = kLight(g), ktI = 1 + m.a_isc / 100 * dt, soil = 1 - c.soil / 100;
+    const vocM = m.voc * (1 + m.b_voc / 100 * dt) * kv, vmpM = m.vmp * (1 + bVmp(m) / 100 * dt) * kv;
+    const iscM = m.isc * g / 1000 * ktI * soil, impM = m.imp * g / 1000 * ktI * soil;
+    const kI = (1 - c.mism / 100) * (1 - c.other / 100) * Math.max(0, 1 - c.degr / 100 * c.years), kV = 1 - c.wire / 100;
+    const rows = mppts.map(([n, s], i) => {
+      let imp = n && s ? s * impM * kI : 0;
+      const clipped = !!inv.imp_max && imp > inv.imp_max;
+      if (clipped) imp = inv.imp_max;
+      const vmp = n && s ? n * vmpM * kV : 0;
+      return { idx: i + 1, n, strings: s, voc: s ? n * vocM : 0, vmp, isc_str: n && s ? iscM : 0, imp, p_kw: vmp * imp / 1000, clipped };
+    });
+    const pDc = fsum(rows.map((r) => r.p_kw)), raw = pDc * c.eta / 100, pAc = Math.min(raw, inv.ac_kw);
+    const pStc = fsum(mppts.map(([n, s]) => n * s * m.pmax)) / 1000;
+    return { g, t_cell: tc, kv, voc_m: vocM, vmp_m: vmpM, isc_m: iscM, imp_m: impM, mppt: rows, p_dc_kw: pDc, p_ac_kw: pAc,
+      ac_clipped: raw > inv.ac_kw + 1e-9, p_stc_kw: pStc, pr: pStc && g ? pAc / (pStc * g / 1000) : 0 };
+  }
+  const ratioStatus = (r, ok, warn) => { const d = Math.abs(r - 1); return d <= ok ? "ok" : d <= warn ? "warn" : "fail"; };
+  const nn = (x) => x !== null && x !== undefined;
+  function perfCompare(m, inv, mppts, c, meas) {
+    const e = perfExpected(m, inv, mppts, c), outRows = [], findings = [];
+    let pMeas = 0, allP = true;
+    if (e.g < 200) findings.push(["warn", `Irradiance ${fx(e.g, 0)} W/m² is low - readings below about 200 W/m² (and on cloudy, changing skies) don't compare well. Test near solar noon in steady sun.`]);
+    if (e.ac_clipped) findings.push(["info", "At these conditions the array can make more than the inverter's AC rating, so the inverter moves off the maximum power point (higher voltage, lower current). Low DC current then isn't a fault - compare when the inverter is below full output."]);
+    const mm = meas.mppt || [];
+    e.mppt.forEach((r, k) => {
+      const x = (k < mm.length ? mm[k] : {}) || {};
+      const checks = [];
+      const add = (key, label, mv, ev, unit, st, why) => checks.push({ key, label, meas: `${cf(mv, 1)} ${unit}`, exp: `${cf(ev, 1)} ${unit}`, ratio: ev ? mv / ev : 0, status: st, why });
+      const n = r.n, s = r.strings;
+      if (!(n && s)) { outRows.push({ idx: r.idx, checks: [] }); return; }
+      const v = x.v, i = x.i, voc = x.voc, isc = x.isc;
+      if (nn(v) && r.vmp) {
+        const rv = v / r.vmp, st = ratioStatus(rv, 0.05, 0.10), dm = (r.vmp - v) / (e.vmp_m || 1);
+        const why = st === "ok" ? "Within 5 % of the expected MPP voltage." : rv < 1
+          ? `About ${fx(dm, 1)} module(s) of voltage missing - look for bypassed / shorted modules, a string with fewer modules, or hot cells.`
+          : "Higher than expected - the MPPT may be off its peak (current-limited / clipping) or cells are cooler than entered.";
+        add("v", "Operating voltage", v, r.vmp, "V", st, why);
+      }
+      if (nn(i) && r.imp) {
+        const ri = i / r.imp, st = ri >= 0.95 ? "ok" : ri >= 0.85 ? "warn" : "fail", lost = pyRound((1 - ri) * s);
+        let why;
+        if (st === "ok") why = "Within 5 % of the expected current.";
+        else if (r.clipped && ri < 1) why = "Expected current is at the inverter's MPPT limit; check that limit before blaming the array.";
+        else if (lost >= 1 && ri < 1) why = `Matches about ${lost} of ${s} string(s) not contributing - check string fuses, connectors and Y-branches, then soiling or shading.`;
+        else why = "Low across the board - soiling, partial shading, an irradiance sensor not in the array plane, or degradation.";
+        add("i", "Operating current", i, r.imp, "A", st, why);
+      }
+      if (nn(v) && nn(i) && r.p_kw) {
+        const pk = v * i / 1000; pMeas += pk;
+        const rp = pk / r.p_kw, st = rp >= 0.95 ? "ok" : rp >= 0.85 ? "warn" : "fail";
+        add("p", "DC power", pk, r.p_kw, "kW", st, `${fx(rp * 100, 0)} % of expected.` + (st === "ok" ? "" : " Follow the voltage and current lines above to see which side is short."));
+      } else allP = false;
+      if (nn(voc) && r.voc) {
+        const rv = voc / r.voc, st = ratioStatus(rv, 0.03, 0.06), dm = (r.voc - voc) / (e.voc_m || 1);
+        const why = st === "ok" ? "Within 3 % of the expected string Voc." : rv < 1
+          ? `About ${fx(dm, 1)} module(s) short - a whole module ≈ 1.0, one bypass diode ≈ 0.3. Check the module count and look for a shorted bypass diode or damaged module.`
+          : "Above expected - check the module count on this string and that the temperature entered is right (cold cells raise Voc).";
+        add("voc", "String Voc (open circuit)", voc, r.voc, "V", st, why);
+      }
+      if (nn(isc) && r.isc_str) {
+        const rs = isc / r.isc_str, st = rs >= 0.95 ? "ok" : rs >= 0.90 ? "warn" : "fail";
+        add("isc", "String Isc (short circuit)", isc, r.isc_str, "A", st, st === "ok" ? "Within 5 % of the expected string Isc."
+          : "Low short-circuit current: soiling, shading, a module with failed cells, or an irradiance reading not in the array plane.");
+      }
+      outRows.push({ idx: r.idx, checks });
+    });
+    const total = [];
+    if (allP && pMeas && e.p_dc_kw) {
+      const rp = pMeas / e.p_dc_kw;
+      total.push({ key: "pdc", label: "Total DC power", meas: `${cf(pMeas, 1)} kW`, exp: `${cf(e.p_dc_kw, 1)} kW`, ratio: rp,
+        status: rp >= 0.95 ? "ok" : rp >= 0.85 ? "warn" : "fail", why: `${fx(rp * 100, 0)} % of expected.` });
+    }
+    const ac = meas.ac;
+    if (nn(ac) && e.p_ac_kw) {
+      const ra = ac / e.p_ac_kw, st = ra >= 0.95 ? "ok" : ra >= 0.85 ? "warn" : "fail";
+      let why = `${fx(ra * 100, 0)} % of expected AC.`;
+      if (allP && pMeas) { const eff = ac / pMeas; why += ` Measured conversion AC/DC = ${fx(eff * 100, 1)} %` + (eff < 0.94 ? " - low: check for derating (temperature), curtailment or a power limit." : "."); }
+      if (e.ac_clipped) why += " Expected output is at the AC rating (clipping).";
+      total.push({ key: "ac", label: "AC output", meas: `${cf(ac, 1)} kW`, exp: `${cf(e.p_ac_kw, 1)} kW`, ratio: ra, status: st, why });
+      if (e.p_stc_kw && e.g) {
+        const pr = ac / (e.p_stc_kw * e.g / 1000);
+        total.push({ key: "pr", label: "Performance ratio (AC ÷ STC power × G/1000)", meas: `${fx(pr * 100, 0)} %`, exp: `${fx(e.pr * 100, 0)} %`,
+          ratio: e.pr ? pr / e.pr : 0, status: pr >= e.pr * 0.95 ? "ok" : pr >= e.pr * 0.85 ? "warn" : "fail",
+          why: "Typical healthy systems run 75-90 % at the inverter output in strong sun; hot cells pull it down." });
+      }
+    }
+    for (const r of outRows) for (const c2 of r.checks) if (c2.status === "fail") findings.push(["fail", `MPPT ${r.idx}: ${c2.label.toLowerCase()} ${fx(c2.ratio * 100, 0)} % of expected. ${c2.why}`]);
+    return { exp: e, rows: outRows, total, findings: findings.map(([status, text]) => ({ status, text })) };
+  }
+  return { FUSE_SIZES, nextFuse, vocAt, vmpAt, bVmp, tCellHot, tCellColdSun, stringLimits, evaluate, autoSize, fx, c0, g,
+    PERF_COND, perfTCell, perfExpected, perfCompare, cf };
 })();

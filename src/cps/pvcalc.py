@@ -293,3 +293,164 @@ def auto_size(m: Module, inv: Inverter, site: Site, target_ratio: float = 1.25, 
         if best_score is None or score < best_score:
             best, best_score = plan, score
     return best or [(0, 0)] * inv.mppts
+
+
+# ====================================================================================== field performance check
+# Expected operating point of the array at the measured conditions, and a comparison with field readings.
+#   T_cell = T_amb + (NOCT - 20)·G/800                (or measured back-of-module temp + 3 °C·G/1000)
+#   Isc, Imp scale with G/1000 · (1 + αIsc·(T_cell - 25)) · (1 - soiling)
+#   Voc, Vmp scale with (1 + β·(T_cell - 25)) · (1 + 0.03·ln(G/1000))   (low-light voltage drop, ~2 % per halving)
+#   Operating V at the inverter = string Vmp · (1 - DC wiring loss); operating I = Σ string Imp · (1 - mismatch)
+#   · (1 - other) · (1 - degradation/yr · years); MPPT current is clipped at the inverter's max operating current.
+#   AC = min(Σ P_dc · inverter efficiency, AC rating).
+PERF_COND = {"g": 1000.0, "t_amb": 25.0, "t_mod": None, "soil": 2.0, "mism": 2.0, "wire": 1.5, "other": 0.0,
+             "years": 0.0, "degr": 0.5, "eta": 98.0}
+
+
+def _k_light(g: float) -> float:
+    return 1.0 + 0.03 * math.log(g / 1000.0) if g > 0 else 0.0
+
+
+def perf_t_cell(m: Module, cond: dict) -> float:
+    if cond.get("t_mod") is not None:
+        return cond["t_mod"] + 3.0 * cond["g"] / 1000.0
+    return cond["t_amb"] + (m.noct - 20.0) * cond["g"] / 800.0
+
+
+def perf_expected(m: Module, inv: Inverter, mppts, cond: dict) -> dict:
+    g = max(0.0, cond["g"])
+    tc = perf_t_cell(m, cond)
+    dt = tc - 25.0
+    kv = _k_light(g)
+    kt_i = 1.0 + m.a_isc / 100.0 * dt
+    soil = 1.0 - cond["soil"] / 100.0
+    voc_m = m.voc * (1.0 + m.b_voc / 100.0 * dt) * kv
+    vmp_m = m.vmp * (1.0 + m.b_vmp / 100.0 * dt) * kv
+    isc_m = m.isc * g / 1000.0 * kt_i * soil
+    imp_m = m.imp * g / 1000.0 * kt_i * soil
+    k_i = (1.0 - cond["mism"] / 100.0) * (1.0 - cond["other"] / 100.0) * max(0.0, 1.0 - cond["degr"] / 100.0 * cond["years"])
+    k_v = 1.0 - cond["wire"] / 100.0
+    rows = []
+    for i, (n, s) in enumerate(mppts):
+        imp = s * imp_m * k_i if n and s else 0.0
+        clipped = bool(inv.imp_max) and imp > inv.imp_max
+        if clipped:
+            imp = inv.imp_max
+        vmp = n * vmp_m * k_v if n and s else 0.0
+        rows.append({"idx": i + 1, "n": n, "strings": s, "voc": n * voc_m if s else 0.0, "vmp": vmp, "isc_str": isc_m if n and s else 0.0,
+                     "imp": imp, "p_kw": vmp * imp / 1000.0, "clipped": clipped})
+    p_dc = math.fsum(r["p_kw"] for r in rows)
+    p_ac_raw = p_dc * cond["eta"] / 100.0
+    p_ac = min(p_ac_raw, inv.ac_kw)
+    p_stc = math.fsum(n * s * m.pmax for n, s in mppts) / 1000.0
+    return {"g": g, "t_cell": tc, "kv": kv, "voc_m": voc_m, "vmp_m": vmp_m, "isc_m": isc_m, "imp_m": imp_m,
+            "mppt": rows, "p_dc_kw": p_dc, "p_ac_kw": p_ac, "ac_clipped": p_ac_raw > inv.ac_kw + 1e-9, "p_stc_kw": p_stc,
+            "pr": p_ac / (p_stc * g / 1000.0) if p_stc and g else 0.0}
+
+
+def _ratio_status(r: float, ok: float, warn: float) -> str:
+    d = abs(r - 1.0)
+    return "ok" if d <= ok else "warn" if d <= warn else "fail"
+
+
+def perf_compare(m: Module, inv: Inverter, mppts, cond: dict, meas: dict) -> dict:
+    """meas = {"mppt": [{"v", "i", "voc", "isc"} per MPPT, values or None], "ac": kW or None}."""
+    e = perf_expected(m, inv, mppts, cond)
+    out_rows, findings = [], []
+    p_meas_total, all_p = 0.0, True
+    if e["g"] < 200:
+        findings.append(("warn", f"Irradiance {e['g']:.0f} W/m² is low - readings below about 200 W/m² (and on cloudy, changing "
+                                  "skies) don't compare well. Test near solar noon in steady sun."))
+    if e["ac_clipped"]:
+        findings.append(("info", "At these conditions the array can make more than the inverter's AC rating, so the inverter moves off the "
+                                 "maximum power point (higher voltage, lower current). Low DC current then isn't a fault - compare when the "
+                                 "inverter is below full output."))
+    for k, r in enumerate(e["mppt"]):
+        x = (meas.get("mppt") or [])[k] if k < len(meas.get("mppt") or []) else {}
+        x = x or {}
+        checks = []
+
+        def add(key, label, mv, ev, unit, st, why):
+            checks.append({"key": key, "label": label, "meas": f"{mv:,.1f} {unit}", "exp": f"{ev:,.1f} {unit}",
+                           "ratio": mv / ev if ev else 0.0, "status": st, "why": why})
+
+        n, s = r["n"], r["strings"]
+        if not (n and s):
+            out_rows.append({"idx": r["idx"], "checks": []})
+            continue
+        v, i, voc, isc = x.get("v"), x.get("i"), x.get("voc"), x.get("isc")
+        if v is not None and r["vmp"]:
+            rv = v / r["vmp"]
+            st = _ratio_status(rv, 0.05, 0.10)
+            dm = (r["vmp"] - v) / (e["vmp_m"] or 1)
+            why = ("Within 5 % of the expected MPP voltage." if st == "ok" else
+                   f"About {dm:.1f} module(s) of voltage missing - look for bypassed / shorted modules, a string with fewer modules, or hot cells." if rv < 1
+                   else "Higher than expected - the MPPT may be off its peak (current-limited / clipping) or cells are cooler than entered.")
+            add("v", "Operating voltage", v, r["vmp"], "V", st, why)
+        if i is not None and r["imp"]:
+            ri = i / r["imp"]
+            st = "ok" if ri >= 0.95 else "warn" if ri >= 0.85 else "fail"
+            lost = round((1.0 - ri) * s)
+            if st == "ok":
+                why = "Within 5 % of the expected current."
+            elif r["clipped"] and ri < 1:
+                why = "Expected current is at the inverter's MPPT limit; check that limit before blaming the array."
+            elif lost >= 1 and ri < 1:
+                why = (f"Matches about {lost} of {s} string(s) not contributing - check string fuses, connectors and Y-branches, "
+                       "then soiling or shading.")
+            else:
+                why = "Low across the board - soiling, partial shading, an irradiance sensor not in the array plane, or degradation."
+            add("i", "Operating current", i, r["imp"], "A", st, why)
+        if v is not None and i is not None and r["p_kw"]:
+            pk = v * i / 1000.0
+            p_meas_total += pk
+            rp = pk / r["p_kw"]
+            st = "ok" if rp >= 0.95 else "warn" if rp >= 0.85 else "fail"
+            add("p", "DC power", pk, r["p_kw"], "kW", st,
+                f"{rp * 100:.0f} % of expected." + ("" if st == "ok" else " Follow the voltage and current lines above to see which side is short."))
+        else:
+            all_p = False
+        if voc is not None and r["voc"]:
+            rv = voc / r["voc"]
+            st = _ratio_status(rv, 0.03, 0.06)
+            dm = (r["voc"] - voc) / (e["voc_m"] or 1)
+            why = ("Within 3 % of the expected string Voc." if st == "ok" else
+                   f"About {dm:.1f} module(s) short - a whole module ≈ 1.0, one bypass diode ≈ 0.3. Check the module count and look "
+                   "for a shorted bypass diode or damaged module." if rv < 1 else
+                   "Above expected - check the module count on this string and that the temperature entered is right (cold cells raise Voc).")
+            add("voc", "String Voc (open circuit)", voc, r["voc"], "V", st, why)
+        if isc is not None and r["isc_str"]:
+            rs = isc / r["isc_str"]
+            st = "ok" if rs >= 0.95 else "warn" if rs >= 0.90 else "fail"
+            why = ("Within 5 % of the expected string Isc." if st == "ok" else
+                   "Low short-circuit current: soiling, shading, a module with failed cells, or an irradiance reading not in the array plane.")
+            add("isc", "String Isc (short circuit)", isc, r["isc_str"], "A", st, why)
+        out_rows.append({"idx": r["idx"], "checks": checks})
+    total = []
+    if all_p and p_meas_total and e["p_dc_kw"]:
+        rp = p_meas_total / e["p_dc_kw"]
+        total.append({"key": "pdc", "label": "Total DC power", "meas": f"{p_meas_total:,.1f} kW", "exp": f"{e['p_dc_kw']:,.1f} kW",
+                      "ratio": rp, "status": "ok" if rp >= 0.95 else "warn" if rp >= 0.85 else "fail", "why": f"{rp * 100:.0f} % of expected."})
+    ac = meas.get("ac")
+    if ac is not None and e["p_ac_kw"]:
+        ra = ac / e["p_ac_kw"]
+        st = "ok" if ra >= 0.95 else "warn" if ra >= 0.85 else "fail"
+        why = f"{ra * 100:.0f} % of expected AC."
+        if all_p and p_meas_total:
+            eff = ac / p_meas_total
+            why += f" Measured conversion AC/DC = {eff * 100:.1f} %" + (" - low: check for derating (temperature), curtailment or a power limit."
+                                                                         if eff < 0.94 else ".")
+        if e["ac_clipped"]:
+            why += " Expected output is at the AC rating (clipping)."
+        total.append({"key": "ac", "label": "AC output", "meas": f"{ac:,.1f} kW", "exp": f"{e['p_ac_kw']:,.1f} kW", "ratio": ra, "status": st,
+                      "why": why})
+        if e["p_stc_kw"] and e["g"]:
+            pr = ac / (e["p_stc_kw"] * e["g"] / 1000.0)
+            total.append({"key": "pr", "label": "Performance ratio (AC ÷ STC power × G/1000)", "meas": f"{pr * 100:.0f} %",
+                          "exp": f"{e['pr'] * 100:.0f} %", "ratio": pr / e["pr"] if e["pr"] else 0.0,
+                          "status": "ok" if pr >= e["pr"] * 0.95 else "warn" if pr >= e["pr"] * 0.85 else "fail",
+                          "why": "Typical healthy systems run 75-90 % at the inverter output in strong sun; hot cells pull it down."})
+    bad = [(r["idx"], c) for r in out_rows for c in r["checks"] if c["status"] == "fail"]
+    for idx, c in bad:
+        findings.append(("fail", f"MPPT {idx}: {c['label'].lower()} {c['ratio'] * 100:.0f} % of expected. {c['why']}"))
+    return {"exp": e, "rows": out_rows, "total": total, "findings": [{"status": s_, "text": t_} for s_, t_ in findings]}

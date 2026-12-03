@@ -152,7 +152,36 @@ def main():
     for x in d3[:8]:
         print("3D VIEW MISMATCH", x)
     print(f"3D flat views: {len(combos)} views, {sum(len(v) for v in py_m3)} shapes compared, {'identical' if not d3 else f'{len(d3)} differ'}")
-    sys.exit(1 if bad or d or d3 else 0)
+    # field performance check: perf_compare (pvcalc.py) vs PV.perfCompare (pvcalc.js)
+    from cps.pvcalc import PERF_COND, perf_compare
+    rnd = random.Random(11)
+    pcs = []
+    for _ in range(1500):
+        i, j = rnd.randrange(len(INVERTERS)), rnd.randrange(len(MODULES))
+        inv = INVERTERS[i]
+        plan = [(rnd.randint(0, 30), rnd.randint(0, 8)) for _ in range(inv.mppts)]
+        cond = dict(PERF_COND, g=rnd.choice([0, 80, 150, 450, 800, 950, 1000, 1100]), t_amb=rnd.uniform(-15, 40),
+                    t_mod=rnd.choice([None, None, rnd.uniform(0, 70)]), soil=rnd.choice([0, 2, 5]), mism=rnd.choice([0, 2]),
+                    wire=rnd.choice([0, 1.5, 3]), other=rnd.choice([0, 3]), years=rnd.choice([0, 5, 12]), degr=rnd.choice([0.5, 0.8]),
+                    eta=rnd.choice([97, 98, 98.5]))
+        def mv(x):
+            return None if rnd.random() < 0.3 else round(x * rnd.uniform(0.6, 1.2), 1)
+        meas = {"mppt": [{"v": mv(500), "i": mv(40), "voc": mv(700), "isc": mv(12)} for _ in plan], "ac": mv(inv.ac_kw * 0.8)}
+        pcs.append({"inv": i, "mod": j, "plan": plan, "cond": cond, "meas": meas})
+    py_p = [perf_compare(MODULES[c["mod"]], INVERTERS[c["inv"]], [tuple(x) for x in c["plan"]], c["cond"], c["meas"]) for c in pcs]
+    js_src = (f"const PRESETS = {json.dumps(presets())};\n" + (ROOT / "web" / "src" / "pvcalc.js").read_text(encoding="utf-8") +
+              "\nconst P = JSON.parse(require('fs').readFileSync(process.argv[2], 'utf8'));"
+              "process.stdout.write(JSON.stringify(P.map((c) => PV.perfCompare(PRESETS.modules[c.mod], PRESETS.inverters[c.inv], c.plan, c.cond, c.meas))));")
+    with tempfile.TemporaryDirectory() as td:
+        (Path(td) / "in.json").write_text(json.dumps(pcs), encoding="utf-8")
+        (Path(td) / "pf.js").write_text(js_src, encoding="utf-8")
+        js_p = json.loads(subprocess.run(["node", str(Path(td) / "pf.js"), str(Path(td) / "in.json")],
+                                         capture_output=True, text=True, check=True).stdout)
+    dp = diff(json.loads(json.dumps(py_p)), js_p)
+    for x in dp[:8]:
+        print("PERF MISMATCH", x)
+    print(f"Performance check: {len(pcs)} cases, {'identical' if not dp else f'{len(dp)} differ'}")
+    sys.exit(1 if bad or d or d3 or dp else 0)
 
 
 if __name__ == "__main__":

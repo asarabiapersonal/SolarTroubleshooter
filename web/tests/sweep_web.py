@@ -128,7 +128,10 @@ def routes(pack):
     for i in range(9):   # inverter classes in src/cps/pv_presets.py
         for j in range(6):
             for c in ("fused", "ybranch", "combiner"):
-                r.append((f"strings-{i}-{j}-{c}", f"#/?strings=1&tab=strings&inv={i}&mod={j}&conn={c}&mode=detailed"))
+                r.append((f"strings-{i}-{j}-{c}", f"#/?strings=1&tab=strings&view=size&inv={i}&mod={j}&conn={c}&mode=detailed"))
+    for i in (0, 3, 6, 8):   # performance check view
+        for j in (1, 6):
+            r.append((f"strings-perf-{i}-{j}", f"#/?strings=1&tab=strings&view=perf&inv={i}&mod={j}&mode=detailed"))
     for pw in ("on", "off"):
         for run in ("on", "off", "flash"):
             for grid in ("on", "off", "flash"):
@@ -140,7 +143,7 @@ def routes(pack):
         for fid in temp_faults:
             r.append((f"units{unit}-fault-{fid}", f"#/fault/{fid}?mode=detailed&units={unit}"))
         r.append((f"units{unit}-specs", f"#/?tab=ref&sec=specs&model=all&mode=quick&units={unit}"))
-        r.append((f"units{unit}-strings", f"#/?strings=1&tab=strings&inv=6&mod=1&conn=fused&mode=detailed&units={unit}"))
+        r.append((f"units{unit}-strings", f"#/?strings=1&tab=strings&view=size&inv=6&mod=1&conn=fused&mode=detailed&units={unit}"))
         r.append((f"units{unit}-settings", f"#/?tab=settings&units={unit}"))
     return r
 

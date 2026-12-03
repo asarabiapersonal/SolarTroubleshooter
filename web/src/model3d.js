@@ -14,7 +14,7 @@ function m3Opts(m) {   // option state per model (kept for the session)
   if (!S.m3o[m.id]) { const o = { dims: true }; m.options.forEach((x) => { o[x.id] = !!x.default; }); S.m3o[m.id] = o; }
   return S.m3o[m.id];
 }
-const m3PartOn = (p, o) => (!p.opt || p.opt.every((k) => o[k])) && !(p.hide && o[p.hide]);
+const m3PartOn = (p, o) => (!p.opt || p.opt.every((k) => o[k])) && !(p.hide && [].concat(p.hide).some((k) => o[k]));
 
 // ---- part geometry (metres, centred on the part's `at`; tubes use absolute points)
 function m3Axis(T, g, axis) {   // lathe / cylinder geometry is built along +Y

@@ -1157,7 +1157,7 @@ ART("se-clearance", "se", "SolarEdge three phase: clearances for multiple invert
     [sec("All three-phase models (pp. 3-5)", table=[
         ["Gap", "Minimum"],
         ["To a side wall", "10 cm (4 in)"],
-        ["Between inverters side by side", "5 cm (2 in) · 20 cm (8 in) where the annual average high is ≥ 25 °C / 77 °F"],
+        ["Between inverters side by side", "5 cm (2 in) · 20 cm (8 in) where the annual average high is 25 °C or more"],
         ["Above / below each unit", "40 cm (16 in)"],
         ["Synergy diagonal offset", "36.5 cm (14.3 in) · 51.5 cm (20.3 in) in hot climates"],
         ["Back to back", "20 cm"],

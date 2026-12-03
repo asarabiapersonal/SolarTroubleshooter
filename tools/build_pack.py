@@ -14,7 +14,7 @@ Rules for content in this file
 import json
 from pathlib import Path
 
-PACK_VERSION = "2026.12.02-1"
+PACK_VERSION = "2026.12.03-1"
 
 DOCS = {
     "sca": {"title": "SCA36/50/60KTL-DO/US-480 Installation & Operation Manual", "short": "SCA36-60 manual",

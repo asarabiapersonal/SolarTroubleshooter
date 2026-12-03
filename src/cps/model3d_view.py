@@ -23,7 +23,8 @@ def _opts(app, m):
 
 
 def part_on(p, o):
-    return all(o.get(k) for k in (p.get("opt") or [])) and not (p.get("hide") and o.get(p["hide"]))
+    hd = p.get("hide") or []
+    return all(o.get(k) for k in (p.get("opt") or [])) and not any(o.get(k) for k in ([hd] if isinstance(hd, str) else hd))
 
 
 def _extent(p):

@@ -661,6 +661,9 @@ MODELS3D.append({
     "parts": P,
 })
 
+# ---- equipment from the Nov/Dec 2026 documents
+exec((Path(__file__).resolve().parent / "_models3d_nov.py").read_text(encoding="utf-8"))
+
 # ---- integrity
 SHAPES = {"box": ("size",), "cyl": ("size", "axis"), "ring": ("size", "axis"), "lathe": ("prof", "axis"), "ext": ("pts", "depth", "axis"),
           "tube": ("path", "dia"), "grid": ("size", "n", "pitch")}
@@ -675,7 +678,9 @@ for m in MODELS3D:
         assert p["mat"] in MAT3D, (m["id"], p["id"], p["mat"])
         o = p.get("opt")
         if isinstance(o, str): p["opt"] = o = [o]          # shown only when every listed option is on
-        assert set(o or []) <= opt_ids and p.get("hide") in (None, *opt_ids), (m["id"], p["id"])
+        hd = p.get("hide")
+        if isinstance(hd, str): p["hide"] = hd = [hd]      # hidden when any listed option is on
+        assert set(o or []) <= opt_ids and set(hd or []) <= opt_ids, (m["id"], p["id"])
         assert p["shape"] in SHAPES and all(k in p for k in SHAPES[p["shape"]]) and len(p["at"]) == 3, (m["id"], p["id"])
         assert p.get("axis", "y") in ("x", "y", "z"), (m["id"], p["id"])
         if "size" in p:

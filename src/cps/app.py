@@ -35,7 +35,7 @@ class App:
         self.flow_paths: dict[str, list[str]] = {}
         self.led_state = {"power": "on", "run": "on", "grid": "on", "fault": "off"}
         self.led_gen = 0
-        self.ref_section = "specs"   # specs | commission | comms
+        self.ref_section = "specs"   # specs | commission | install | comms | info
         self._wide = None
         self.clipboard = ft.Clipboard()
         self.launcher = ft.UrlLauncher()
@@ -169,7 +169,7 @@ class App:
                 t = {"specs": "ref"}.get(q["tab"][0], q["tab"][0])
                 if t in [x[0] for x in self.visible_tabs()]:
                     self.tab = t
-            if "sec" in q and q["sec"][0] in ("specs", "commission", "comms"):
+            if "sec" in q and q["sec"][0] in ("specs", "commission", "install", "comms", "info"):
                 self.ref_section = q["sec"][0]
             if "mode" in q:
                 self.settings.data["mode"] = q["mode"][0]

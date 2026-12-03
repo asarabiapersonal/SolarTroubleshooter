@@ -64,7 +64,7 @@ function applyQuery(q) {
   if (q.strings === "1" || q.strings === "0") settings.strings_on = q.strings === "1";
   if ((q.units === "F" || q.units === "C") && q.units !== settings.temp_unit) { settings.temp_unit = q.units; PK = new Pack(PK.raw, PK.source); }
   if (q.tab) { const t = q.tab === "specs" ? "ref" : q.tab; if (visibleTabs().some((x) => x[0] === t)) settings.tab = t; }
-  if (["specs", "commission", "comms"].includes(q.sec)) S.refSec = q.sec;
+  if (["specs", "commission", "install", "comms", "info"].includes(q.sec)) S.refSec = q.sec;
   if (q.mode === "quick" || q.mode === "detailed") settings.mode = q.mode;
   if (["system", "light", "dark"].includes(q.theme)) settings.theme = q.theme;
   if (q.model) settings.model = q.model;

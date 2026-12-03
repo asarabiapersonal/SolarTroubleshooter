@@ -27,7 +27,7 @@ if _n > 1:
     routes = [r + ("&theme=dark" if k % 2 else "") for k, r in enumerate(routes[::_n])]
 for a in pack.get("articles", []):
     routes += [f"/article/{a['id']}", f"/article/{a['id']}?theme=dark"]
-for t in ["lookup", "guides", "leds", "ref&sec=specs", "ref&sec=commission", "ref&sec=comms", "settings"]:
+for t in ["lookup", "guides", "leds", "ref&sec=specs", "ref&sec=commission", "ref&sec=install", "ref&sec=comms", "ref&sec=info", "settings"]:
     routes += [f"/?tab={t}", f"/?tab={t}&theme=dark&mode=detailed"]
 # Strings tab: every inverter class × connection style, every module class, both themes
 for i in range(9):   # inverter classes in src/cps/pv_presets.py

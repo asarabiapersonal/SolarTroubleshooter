@@ -166,12 +166,18 @@ function specCard(m) {
 }
 function articleCard(a) {
   const col = BRAND_COLOR[a.brand];
-  return card([h("div", { class: "row", style: { gap: "12px" } }, iconTile("hub", col, alpha(col, 0.13)), tx(a.title, 16, { weight: 700, cls: "grow clamp2" })),
+  return card([h("div", { class: "row", style: { gap: "12px" } }, iconTile(ARTICLE_ICON[a.section] || "hub", col, alpha(col, 0.13)), tx(a.title, 16, { weight: 700, cls: "grow clamp2" })),
     h("div", { class: "clamp2 muted", style: { fontSize: "14px", marginTop: "10px", height: "2.7em" } }, a.summary)], { onclick: () => openRoute("/article/" + a.id) });
 }
+const REF_ARTICLE_INTRO = {
+  install: ["Installation essentials", "Clearances, cable sizes, torques, fusing, grid rules and comms wiring pulled from each installation manual, with page references."],
+  comms: ["Communications & third-party monitoring", "How each brand talks to its own cloud, how a SCADA or data logger can read it in parallel, and the network settings to give site IT."],
+  info: ["Useful info", "Datasheets, drawings, register maps and application notes - helpful for troubleshooting and installation, but not part of the manuals."],
+};
+const ARTICLE_ICON = { install: "straighten", comms: "hub", info: "lightbulb" };
 function refTab() {
   const sec = S.refSec;
-  const segs = seg([["specs", "Specs", "tune"], ["commission", "Commissioning", "fact_check"], ["comms", "Comms", "hub"]], sec, (v) => { S.refSec = v; render(); });
+  const segs = seg([["specs", "Specs", "tune"], ["commission", "Commissioning", "fact_check"], ["install", "Install", "straighten"], ["comms", "Comms", "hub"], ["info", "Useful info", "lightbulb"]], sec, (v) => { S.refSec = v; render(); });
   const out = [h("div", { class: "hscroll" }, segs)];
   let groups, unit, word, body;
   if (sec === "specs") {
@@ -182,8 +188,9 @@ function refTab() {
     groups = groupByBrand(PK.flowList.filter((f) => f.category === "commission" && matchSel(f.models))); unit = "checklists"; word = "checklist";
     body = (g) => [h("div", { class: "grid two" }, g.map((f) => flowCard(f)))];
   } else {
-    out.push(callout("info", "Communications & third-party monitoring", "How each brand talks to its own cloud, how a SCADA or data logger can read it in parallel, and the network settings to give site IT."));
-    groups = groupByBrand(PK.articleList.filter((a) => matchSel(a.models))); unit = "topics"; word = "topic";
+    const [head, text] = REF_ARTICLE_INTRO[sec] || REF_ARTICLE_INTRO.comms;
+    out.push(callout("info", head, text));
+    groups = groupByBrand(PK.articleList.filter((a) => (a.section || "comms") === sec && matchSel(a.models))); unit = "topics"; word = "topic";
     body = (g) => [h("div", { class: "grid two" }, g.map(articleCard))];
   }
   out.push(brandJump(groups, unit));

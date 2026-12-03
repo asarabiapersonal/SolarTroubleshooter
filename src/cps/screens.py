@@ -310,7 +310,7 @@ def guides(app):
     return lv
 
 
-# ================================================================= REFERENCE (specs / commissioning / comms)
+# ================================================================= REFERENCE (specs / commissioning / install / comms / useful info)
 def _spec_card(app, m):
     p = app.p
     rows = []
@@ -334,11 +334,22 @@ def _spec_card(app, m):
     ], spacing=12), p, padding=16)
 
 
+_ARTICLE_ICON = {"install": ft.Icons.STRAIGHTEN, "comms": ft.Icons.HUB, "info": ft.Icons.LIGHTBULB}
+_REF_ARTICLE_INTRO = {
+    "install": ("Installation essentials", "Clearances, cable sizes, torques, fusing, grid rules and comms wiring pulled from "
+                "each installation manual, with page references."),
+    "comms": ("Communications & third-party monitoring", "How each brand talks to its own cloud, how a SCADA or data logger can "
+              "read it in parallel, and the network settings to give site IT."),
+    "info": ("Useful info", "Datasheets, drawings, register maps and application notes - helpful for troubleshooting and "
+             "installation, but not part of the manuals."),
+}
+
+
 def _article_card(app, a):
     p = app.p
     col = BRAND_COLOR[a["brand"]]
     return card(ft.Column([
-        ft.Row([icon_tile(ft.Icons.HUB, col, ft.Colors.with_opacity(0.13, col)),
+        ft.Row([icon_tile(_ARTICLE_ICON.get(a.get("section"), ft.Icons.HUB), col, ft.Colors.with_opacity(0.13, col)),
                 ft.Column([T(a["title"], size=16, weight=ft.FontWeight.W_700, color=p.ink, max_lines=2)],
                           spacing=4, expand=True)], spacing=12),
         ft.Container(T(a["summary"], size=14, color=p.muted, max_lines=2), height=40, alignment=ft.Alignment.TOP_LEFT),
@@ -359,7 +370,9 @@ def reference(app):
         segments=[ft.Segment(value=v, label=l, icon=i if app.width >= 520 else None)
                   for v, l, i in (("specs", "Specs", ft.Icons.TUNE),
                                   ("commission", "Commissioning", ft.Icons.FACT_CHECK),
-                                  ("comms", "Comms", ft.Icons.HUB))],
+                                  ("install", "Install", ft.Icons.STRAIGHTEN),
+                                  ("comms", "Comms", ft.Icons.HUB),
+                                  ("info", "Useful info", ft.Icons.LIGHTBULB))],
         style=ft.ButtonStyle(
             bgcolor={ft.ControlState.SELECTED: p.primary, ft.ControlState.DEFAULT: p.chip},
             color={ft.ControlState.SELECTED: p.on_primary, ft.ControlState.DEFAULT: p.ink},
@@ -386,10 +399,10 @@ def reference(app):
             return [ft.ResponsiveRow([flow_card(app, f, col={"xs": 12, "md": 6}) for f in group],
                                      spacing=12, run_spacing=12)]
     else:
-        controls.append(callout("info", "Communications & third-party monitoring",
-                                "How each brand talks to its own cloud, how a SCADA or data logger can read it in "
-                                "parallel, and the network settings to give site IT.", p))
-        items = [a for a in app.pack.article_list if app.match(a["models"])]
+        sec_id = app.ref_section if app.ref_section in _REF_ARTICLE_INTRO else "comms"
+        controls.append(callout("info", *_REF_ARTICLE_INTRO[sec_id], p))
+        items = [a for a in app.pack.article_list
+                 if a.get("section", "comms") == sec_id and app.match(a["models"])]
         groups = group_by_brand(app, items)
         unit, word = "topics", "topic"
 

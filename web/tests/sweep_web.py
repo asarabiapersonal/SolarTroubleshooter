@@ -107,7 +107,7 @@ def routes(pack):
         for mode in ("quick", "detailed"):
             for tab in ("lookup", "guides", "leds", "models3d", "settings"):
                 r.append((f"{tab}-{b}-{mode}", f"#/?tab={tab}&model={b}&mode={mode}"))
-            for sec in ("specs", "commission", "comms"):
+            for sec in ("specs", "commission", "install", "comms", "info"):
                 r.append((f"ref-{sec}-{b}-{mode}", f"#/?tab=ref&sec={sec}&model={b}&mode={mode}"))
     for t in ("warning", "alarm", "protection", "fault", "led", "gateway"):
         r.append((f"lookup-type-{t}", f"#/?tab=lookup&model=all&type={t}&mode=quick"))

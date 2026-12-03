@@ -14,7 +14,7 @@ Rules for content in this file
 import json
 from pathlib import Path
 
-PACK_VERSION = "2026.11.29-2"
+PACK_VERSION = "2026.12.02-1"
 
 DOCS = {
     "sca": {"title": "SCA36/50/60KTL-DO/US-480 Installation & Operation Manual", "short": "SCA36-60 manual",
@@ -1634,6 +1634,9 @@ exec((Path(__file__).resolve().parent / "_brands_sol_rsd.py").read_text(encoding
 # ---------------------------------------------------------------- new manuals: CPS 25 kW, accessories, SolarEdge notes, AlsoEnergy / Stem
 exec((Path(__file__).resolve().parent / "_new_nov28.py").read_text(encoding="utf-8"))
 
+# ---------------------------------------------------------------- new manuals: CPS SCH100-250, Solectria PVI 23-100; Useful info docs
+exec((Path(__file__).resolve().parent / "_new_nov30.py").read_text(encoding="utf-8"))
+
 # ---------------------------------------------------------------- 3D models (box / cylinder parts from manual dimensions)
 exec((Path(__file__).resolve().parent / "_models3d.py").read_text(encoding="utf-8"))
 
@@ -1670,6 +1673,7 @@ for d in DOCS.values():
     assert d.get("brand", "cps") in BRAND_IDS, d["title"]
 for a in ARTICLES:
     assert a["brand"] in BRAND_IDS + ("multi",), a["id"]
+    assert a.get("section") in ("comms", "install", "info"), (a["id"], a.get("section"))
 for pn in LEDS["panels"]:
     assert set(pn["models"]) <= model_ids and pn["src"]["doc"] in DOCS, pn["id"]
     assert set(pn["default"]) == {l["id"] for l in pn["leds"]}, pn["id"]
